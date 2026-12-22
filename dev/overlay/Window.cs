@@ -1,0 +1,760 @@
+﻿// The window shared by the guide mods: tabs, rows, ticks, search. Each mod adds a Guide with its own contents.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+static class Native
+{
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+    [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32")] public static extern int SetWindowLong(IntPtr h, int index, int value);
+    [DllImport("user32")] public static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
+    [DllImport("user32")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32")] public static extern bool ClipCursor(IntPtr r);
+    [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}
+
+// Never takes the focus from the game.
+class QuietForm : Form
+{
+    protected static Color Paper { get { return Style.Now.Paper; } }
+    protected static Color Ink { get { return Style.Now.Ink; } }
+    protected static Color Faint { get { return Style.Now.Faint; } }
+    protected static Color Line { get { return Style.Now.Line; } }
+    protected static Color Head { get { return Style.Now.Head; } }
+    protected static Color HeadText { get { return Style.Now.HeadText; } }
+    protected static Color Marked { get { return Style.Now.Marked; } }
+    protected static Color Warn { get { return Style.Now.Warn; } }
+
+    public QuietForm()
+    {
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; TopMost = true;
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams p = base.CreateParams; p.ExStyle |= 0x8 | 0x80 | 0x08000000; return p; }   // TOPMOST | TOOLWINDOW | NOACTIVATE
+    }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; }   // WM_MOUSEACTIVATE: MA_NOACTIVATE
+        if (m.Msg == 0x312) { SwitchMouse(); return; }   // WM_HOTKEY
+        base.WndProc(ref m);
+    }
+    // Some games keep the mouse inside their window while they have the focus. F10 takes the focus, or gives it back.
+    const int NoActivate = 0x08000000, KeyMouse = 0x79;
+    bool watching, free;
+    IntPtr behind;
+    protected void TakeFocus() { Native.SetWindowLong(Handle, -20, Native.GetWindowLong(Handle, -20) & ~NoActivate); Native.SetForegroundWindow(Handle); }
+    protected void GiveFocus(IntPtr game) { Native.SetWindowLong(Handle, -20, Native.GetWindowLong(Handle, -20) | NoActivate); if (game != IntPtr.Zero) Native.SetForegroundWindow(game); }
+    // Called again and again; the key belongs to us only while the window can be seen.
+    protected void WatchMouse(bool on, IntPtr game)
+    {
+        behind = game;
+        if (on != watching) { watching = on; if (on) Native.RegisterHotKey(Handle, 1, 0x4000, KeyMouse); else Native.UnregisterHotKey(Handle, 1); }
+        if (!free) return;
+        if (Native.GetForegroundWindow() == Handle) Native.ClipCursor(IntPtr.Zero); else { free = false; GiveFocus(IntPtr.Zero); Invalidate(); }
+    }
+    void SwitchMouse()
+    {
+        if (free) { free = false; GiveFocus(behind); }
+        else if (Visible) { TakeFocus(); free = true; Native.ClipCursor(IntPtr.Zero); }
+        Invalidate();
+    }
+    // Tells the keys, as many as there is room for between two places of the title bar.
+    protected void MouseHint(Graphics g, Font font, Color color, int left, int right, int height)
+    {
+        string mouse = free ? "F10 回到游戏" : "F10 放开鼠标";
+        foreach (string s in new[] { "F9 隐藏 · " + mouse, mouse, "F10" })
+        {
+            int wide = TextRenderer.MeasureText(g, s, font).Width;
+            if (right - left < wide) continue;
+            TextRenderer.DrawText(g, s, font, new Rectangle(right - wide, 0, wide, height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            return;
+        }
+    }
+    protected static GraphicsPath Rounded(Rectangle r, int d)
+    {
+        GraphicsPath p = new GraphicsPath(); d = Math.Max(2, d);
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure(); return p;
+    }
+
+    // Dragging the border. 1 left, 2 right, 4 top, 8 bottom.
+    int held; Rectangle before; Point from;
+    protected bool Sizing { get { return held != 0; } }
+    protected Rectangle Unsized { get { return before; } }
+    int Edge(Point p, int wide, bool high)
+    {
+        int e = p.X < wide ? 1 : p.X >= Width - wide ? 2 : 0;
+        if (!high) return e;
+        int near = wide * 3;
+        if (p.Y >= Height - wide || (e != 0 && p.Y >= Height - near)) e |= 8; else if (p.Y < wide / 2 || (e != 0 && p.Y < near)) e |= 4;
+        if ((e & 12) != 0 && (e & 3) == 0) e |= p.X < near ? 1 : p.X >= Width - near ? 2 : 0;
+        return e;
+    }
+    protected bool TakeEdge(Point p, int wide, bool high) { held = Edge(p, wide, high); before = Bounds; from = PointToScreen(p); return Sizing; }
+    protected void LeaveEdge() { held = 0; }
+    // The mouse shows what can be dragged or clicked, and the thing that can be clicked gets a little darker.
+    Rectangle hot;
+    protected Rectangle TextField;   // stays as it is: the text box inside would not get darker with it
+    protected void ShowTarget(Point p, int wide, bool sizes, bool high, List<KeyValuePair<Rectangle, Action>> buttons)
+    {
+        int e = sizes ? Edge(p, wide, high) : 0; Rectangle now = Rectangle.Empty;
+        if (e == 0) for (int i = buttons.Count - 1; i >= 0 && now.IsEmpty; i--) if (buttons[i].Key.Contains(p)) now = buttons[i].Key;
+        if (now != hot) { hot = now; Invalidate(); }
+        Cursor = !now.IsEmpty ? now == TextField ? Cursors.IBeam : Cursors.Hand : e == 0 ? Cursors.Default : e == 5 || e == 10 ? Cursors.SizeNWSE : e == 6 || e == 9 ? Cursors.SizeNESW : e < 4 ? Cursors.SizeWE : Cursors.SizeNS;
+    }
+    protected void PaintTarget(Graphics g, List<KeyValuePair<Rectangle, Action>> buttons)
+    {
+        // After scrolling there may be something else below the mouse.
+        if (!hot.IsEmpty && hot != TextField && buttons.Exists(delegate(KeyValuePair<Rectangle, Action> b) { return b.Key == hot; })) using (SolidBrush b = new SolidBrush(Color.FromArgb(28, Ink))) g.FillRectangle(b, hot);
+    }
+    protected override void OnMouseLeave(EventArgs e) { if (!hot.IsEmpty) { hot = Rectangle.Empty; Invalidate(); } base.OnMouseLeave(e); }
+    protected Rectangle DragEdge(Point p, Size least)
+    {
+        p = PointToScreen(p); Rectangle area = Screen.FromRectangle(before).Bounds;
+        int l = before.Left, t = before.Top, r = before.Right, b = before.Bottom, x = p.X - from.X, y = p.Y - from.Y;
+        if ((held & 1) != 0) l = Math.Max(Math.Min(area.Left, l), Math.Min(l + x, r - least.Width));
+        if ((held & 2) != 0) r = Math.Min(Math.Max(area.Right, r), Math.Max(r + x, l + least.Width));
+        if ((held & 4) != 0) t = Math.Max(Math.Min(area.Top, t), Math.Min(t + y, b - least.Height));
+        if ((held & 8) != 0) b = Math.Min(Math.Max(area.Bottom, b), Math.Max(b + y, t + least.Height));
+        return Rectangle.FromLTRB(l, t, r, b);
+    }
+
+    // Some fonts have no regular or no bold form.
+    protected static Font MakeFont(int size, FontStyle style)
+    {
+        try { return new Font(Style.Now.Font, size, style, GraphicsUnit.Pixel); }
+        catch (ArgumentException) { return new Font(Host.FallbackFont, size, style, GraphicsUnit.Pixel); }
+    }
+    protected void PutOnTop(Rectangle r) { Native.SetWindowPos(Handle, (IntPtr)(-1), r.X, r.Y, r.Width, r.Height, 0x10); }
+}
+
+class Row
+{
+    public string Text, Note = "", Right = "", Key;
+    public bool Heading, Done, Auto, Late;
+    public bool Stay;                // the page is not scrolled back to the top after a click on Choices
+    public Action Click;             // for rows without a tick
+    public Action RightClick;        // for a text at the right that opens something
+    public string[] Choices;         // a line of small buttons instead of text
+    public int Chosen; public Action<int> Pick; public Predicate<int> On;   // On: for lines where several can be chosen
+    public Color[][] Looks;          // background and text of the small buttons, when they are not all the same
+    public string Hint;              // for Choices: a question mark after the buttons, and the text shown while the mouse is over it
+    public Color Swatch;             // a small field of colour at the right
+    public Image Icon; public bool Indent;   // a small picture before the text; Indent: the same place left empty
+    public int Y, Height, TextHeight;
+}
+
+class Page
+{
+    public readonly List<Row> Rows = new List<Row>();
+    readonly Notes notes;
+    public Page(Notes notes) { this.notes = notes; }
+
+    public Row Add(string text) { Row r = new Row(); r.Text = text; Rows.Add(r); return r; }
+    public Row Add(string text, string note) { Row r = Add(text); r.Note = note ?? ""; return r; }
+    public Row Add(string text, string note, string right) { Row r = Add(text, note); r.Right = right ?? ""; return r; }
+    // A tick the user sets.
+    public Row Tick(string text, string note, string key) { Row r = Add(text, note); r.Key = key; r.Done = notes.Has(key); return r; }
+    // A tick that follows the save.
+    public Row Tick(string text, string note, bool done) { Row r = Add(text, note); r.Done = done; r.Auto = true; r.Key = ""; return r; }
+    // Goes in front of the rows added since "at"; no heading without rows.
+    public Row Heading(int at, string text, string right)
+    {
+        if (Rows.Count == at) return null;
+        Row r = new Row(); r.Text = text; r.Right = right; r.Heading = true; Rows.Insert(at, r); return r;
+    }
+    public Row Choose(string[] names, int chosen, Action<int> pick) { Row r = Add(""); r.Choices = names; r.Chosen = chosen; r.Pick = pick; return r; }
+}
+
+abstract class Guide
+{
+    public Notes Notes;
+    public string Search = "";
+    public abstract string[] Tabs { get; }
+    public abstract string Title { get; }
+    public virtual string State { get { return ""; } }
+    public virtual bool Late { get { return false; } }
+    // Reads the progress again when it changed; true: something is new. May fail while the game is writing.
+    public abstract bool Look();
+    public abstract void Build(Page p, int tab);
+    public virtual void BuildSmall(Page p) { }   // what stays below the title while the window is folded; nothing: the title only
+    public virtual bool CanSearch(int tab) { return false; }
+    public virtual string SearchHint(int tab) { return "搜索"; }
+    // Text of the button at the bottom, which turns Notes.All on and off; null: no button.
+    public virtual string Toggle(int tab) { return null; }
+
+    // Arrows beside the title, for guides with chapters. Move(0) goes back to where the player is.
+    public virtual bool HasSteps { get { return false; } }
+    public virtual bool Away { get { return false; } }
+    public virtual void Move(int by) { }
+    // A second button at the bottom.
+    public virtual string Extra { get { return null; } }
+    public virtual bool ExtraOn { get { return false; } }
+    public virtual void DoExtra() { }
+    // Called 20 times a second.
+    public virtual void Poll(bool active, bool shown) { }
+    public virtual void Close() { }
+    public Form Window;
+
+    public bool Found(params string[] texts)
+    {
+        if (Search == "") return true;
+        foreach (string t in texts) if (t != null && t.IndexOf(Search, StringComparison.CurrentCultureIgnoreCase) >= 0) return true;
+        return false;
+    }
+    public static string Join(params string[] parts) { return string.Join(" · ", Array.FindAll(parts, delegate(string s) { return !string.IsNullOrEmpty(s); })); }
+    public static void Open(string url) { try { Process.Start(url); } catch (System.ComponentModel.Win32Exception) { } }
+}
+
+class Overlay : QuietForm
+{
+    const int KeyShow = 0x78;   // F9
+    readonly Process game, parent;
+    readonly Guide guide;
+    readonly Notes notes;
+    readonly float screen;
+    float scale;
+    Font text, small, title, bold;
+    readonly Timer timer = new Timer();
+    readonly TextBox box = new TextBox();
+    readonly List<KeyValuePair<Rectangle, Action>> buttons = new List<KeyValuePair<Rectangle, Action>>();
+    List<Row> rows = new List<Row>();
+    DateTime nextLook, retryAt;
+    int tab, scroll, contentHeight, tall, room = int.MaxValue;
+    readonly Dictionary<int, int> places = new Dictionary<int, int>();   // how far each page was scrolled; -1 is the style page
+    string part;   // the chapter that is shown
+    bool styling, wanted = true, showDown, moving, barDrag;
+    Point grab, gameAt;
+    IntPtr gameWindow;
+    Action changed;   // only set when the window shows nothing but the style page
+
+    // The style page on its own, for windows that are not made with a Guide.
+    class StyleGuide : Guide
+    {
+        public override string[] Tabs { get { return new[] { "" }; } }
+        public override string Title { get { return "样式"; } }
+        public override bool Look() { return false; }
+        public override void Build(Page p, int tab) { }
+    }
+    public static Overlay ForStyle(float screen, Action changed)
+    {
+        Guide g = new StyleGuide(); g.Notes = new Notes(null);
+        Overlay o = new Overlay(null, null, g, screen); o.styling = true; o.changed = changed;
+        return o;
+    }
+    public void Switch(Rectangle beside, IntPtr game)
+    {
+        if (Visible) { Hide(); return; }
+        Rectangle area = Screen.FromRectangle(beside).Bounds;
+        gameWindow = game; room = area.Height; ClientSize = WantedSize(); Build(); Show();
+        int x = beside.X - Width - S(6) >= area.X ? beside.X - Width - S(6) : Math.Min(beside.Right + S(6), area.Right - Width);
+        PutOnTop(new Rectangle(x, Math.Max(area.Y, Math.Min(beside.Y, area.Bottom - Height)), Width, Height));
+    }
+
+    public Overlay(Process game, Process parent, Guide guide, float screen)
+    {
+        this.game = game; this.parent = parent; this.guide = guide; this.screen = screen; notes = guide.Notes; guide.Window = this;
+        Text = guide.Title;
+        UseStyle();
+        tab = Math.Max(0, Math.Min(guide.Tabs.Length - 1, notes.Number("tab", 0)));
+        ClientSize = WantedSize();
+        box.BorderStyle = BorderStyle.None; box.Visible = false; box.TabStop = false;
+        box.TextChanged += delegate { guide.Search = box.Text.Trim(); scroll = 0; Build(); };
+        box.MouseDown += delegate { StartTyping(); Invalidate(); };
+        box.LostFocus += delegate { typing = false; ShowBox(); Invalidate(); };
+        box.KeyDown += delegate(object o, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape) return;
+            e.SuppressKeyPress = true; if (e.KeyCode == Keys.Escape) box.Text = ""; StopTyping();
+        };
+        Controls.Add(box);
+        timer.Interval = 50; timer.Tick += delegate { Poll(); };
+    }
+
+    void UseStyle()
+    {
+        Style s = Style.Now;
+        scale = screen * s.Size / 100f;
+        foreach (Font f in new[] { text, bold, small, title }) if (f != null) f.Dispose();
+        text = MakeFont(S(14), FontStyle.Regular); bold = MakeFont(S(14), FontStyle.Bold); small = MakeFont(S(12), FontStyle.Regular); title = MakeFont(S(17), FontStyle.Bold);
+        BackColor = Paper; box.Font = text; box.BackColor = Paper; box.ForeColor = Ink;
+        Opacity = s.Opacity / 100.0;
+    }
+    void ChangeStyle(Action change)
+    {
+        change(); Style.Now.Save(); UseStyle(); ClientSize = WantedSize(); Build();
+        if (changed != null) changed();
+    }
+    // Another window of ours opens in front of the game; afterwards the game goes on.
+    void Ask(CommonDialog dialog, Action accept)
+    {
+        using (dialog) if (dialog.ShowDialog(this) == DialogResult.OK) ChangeStyle(accept);
+        if (gameWindow != IntPtr.Zero) Native.SetForegroundWindow(gameWindow);
+    }
+
+    void BuildStyle(Page p)
+    {
+        Style s = Style.Now;
+        int at = p.Rows.Count;
+        List<string> themes = new List<string>(Style.Themes); if (s.Theme == Style.Custom) themes.Add(Style.Custom);
+        p.Choose(themes.ToArray(), themes.IndexOf(s.Theme), delegate(int i) { ChangeStyle(delegate { s.Choose(themes[i]); }); })
+            .Looks = Array.ConvertAll(themes.ToArray(), delegate(string t) { return new[] { Style.Of(t, 0), Style.Of(t, 1) }; });
+        p.Heading(at, "主题", "所有攻略浮窗共用");
+        at = p.Rows.Count;
+        int known = Array.IndexOf(Style.Fonts, s.Font);
+        List<string> fonts = new List<string>(Style.FontNames); fonts.Add(known < 0 ? s.Font : "其他…");
+        p.Choose(fonts.ToArray(), known < 0 ? fonts.Count - 1 : known, delegate(int i)
+        {
+            if (i < Style.Fonts.Length) { ChangeStyle(delegate { s.Font = Style.Fonts[i]; }); return; }
+            FontDialog d = new FontDialog(); d.ShowEffects = false; d.AllowVerticalFonts = false; d.Font = text;
+            Ask(d, delegate { s.Font = d.Font.Name; });
+        });
+        p.Heading(at, "字体", "");
+        at = p.Rows.Count;
+        int[] sizes = { 85, 100, 115, 130, 150 }, solid = { 100, 90, 80, 70, 60 };
+        p.Choose(new[] { "小", "标准", "大", "更大", "特大" }, Array.IndexOf(sizes, s.Size), delegate(int i) { ChangeStyle(delegate { s.Size = sizes[i]; }); });
+        p.Heading(at, "大小", "");
+        at = p.Rows.Count;
+        p.Choose(Array.ConvertAll(solid, delegate(int v) { return v == 100 ? "不透明" : v + "%"; }), Array.IndexOf(solid, s.Opacity), delegate(int i) { ChangeStyle(delegate { s.Opacity = solid[i]; }); });
+        p.Heading(at, "透明度", "");
+        at = p.Rows.Count;
+        p.Add("F9 显示或隐藏");
+        p.Add("F10 放开鼠标", "游戏锁住鼠标、点不到浮窗时用；再按一次回到游戏");
+        p.Add("拖动标题栏来移动", "双击标题栏收起或展开");
+        p.Add("拖动边框改大小", "双击边框恢复原来的大小");
+        p.Heading(at, "操作", "");
+        at = p.Rows.Count;
+        for (int i = 0; i < Style.Parts.Length; i++)
+        {
+            int part = i;
+            Row r = p.Add(Style.Parts[i]); r.Swatch = s[i];
+            r.Click = delegate { ColorDialog d = new ColorDialog(); d.FullOpen = true; d.Color = s[part]; Ask(d, delegate { s.Change(part, d.Color); }); };
+        }
+        p.Heading(at, "配色", "点一项来改颜色");
+    }
+
+    bool CanSearch { get { return !styling && guide.CanSearch(tab); } }
+    string BottomText { get { return styling ? "完成" : guide.Toggle(tab); } }
+
+    int S(float v) { return (int)Math.Round(v * scale); }
+    int Top0 { get { return S(38); } }
+    int TabsAt { get { return S(64); } }
+    int TabsEnd { get { return TabsAt + (guide.Tabs.Length > 1 ? S(30) : 0); } }
+    int BodyTop { get { return notes.Folded ? S(62) : TabsEnd + S(CanSearch ? 42 : 6); } }
+    int BodyBottom { get { return ClientSize.Height - (notes.Folded ? S(2) : BottomText == null ? S(6) : S(32)); } }
+    Size WantedSize() { return new Size(S(notes.Wide), notes.Folded ? S(62) + Math.Min(contentHeight == 0 ? 0 : contentHeight + S(2), Math.Min(S(notes.Tall), room) - S(62)) : tall > 0 ? tall : Math.Min(S(notes.Tall), room)); }
+
+    // Starts hidden; the timer decides when to show it.
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!IsHandleCreated && game != null) { CreateHandle(); timer.Start(); value = false; }
+        base.SetVisibleCore(value);
+    }
+
+    // Typing needs the focus, which the window never takes otherwise.
+    void StartTyping() { typing = true; ShowBox(); TakeFocus(); box.Focus(); }
+    // An empty box is hidden, so that the painted hint can be seen.
+    bool typing;
+    void ShowBox() { box.Visible = CanSearch && !notes.Folded && (typing || box.Text != ""); }
+    void StopTyping() { GiveFocus(gameWindow); }
+
+    void Poll()
+    {
+        try
+        {
+            if (game.HasExited || (parent != null && parent.HasExited)) { Close(); return; }
+            game.Refresh();
+            IntPtr w = game.MainWindowHandle;
+            int front; Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out front);
+            bool active = w != IntPtr.Zero && !Native.IsIconic(w) && (front == game.Id || (Visible && front == Process.GetCurrentProcess().Id));
+            gameWindow = w;
+            bool v = active && Native.GetAsyncKeyState(KeyShow) < 0;
+            if (v && !showDown) { if (wanted && box.Focused) StopTyping(); wanted = !wanted; }
+            showDown = v;
+            WatchMouse(active && wanted, w);
+            guide.Poll(active, active && wanted);
+            Look();
+            if (!active || !wanted) { if (Visible) Hide(); return; }
+            Place(w);
+        }
+        catch (InvalidOperationException) { }   // the game is just ending
+    }
+
+    void Place(IntPtr w)
+    {
+        Native.RECT c; Native.POINT o = new Native.POINT();
+        if (!Native.GetClientRect(w, out c) || !Native.ClientToScreen(w, ref o) || c.R == 0) return;
+        gameAt = new Point(o.X, o.Y);
+        if (moving || Sizing) return;
+        Rectangle area = Screen.FromHandle(w).Bounds;
+        room = area.Height;
+        Size size = WantedSize();
+        if (notes.X == int.MinValue)
+        {
+            // Beside the game when there is room, otherwise over its right edge.
+            notes.X = o.X + c.R + size.Width + S(6) <= area.Right ? c.R + S(6) : c.R - size.Width - S(6);
+            notes.Y = 0;
+        }
+        int x = Math.Max(area.X, Math.Min(o.X + notes.X, area.Right - size.Width)), y = Math.Max(area.Y, Math.Min(o.Y + notes.Y, area.Bottom - size.Height));
+        Rectangle at = new Rectangle(x, y, size.Width, size.Height);
+        if (!Visible) Show();
+        else if (Bounds == at) return;
+        PutOnTop(at);
+        Build();
+    }
+
+    void Look()
+    {
+        if (DateTime.UtcNow < nextLook || DateTime.UtcNow < retryAt) return;
+        nextLook = DateTime.UtcNow.AddSeconds(0.4);
+        try { if (guide.Look()) Build(); }
+        catch (Exception e)
+        {
+            if (!Host.IsReadError(e)) throw;
+            retryAt = DateTime.UtcNow.AddSeconds(2);   // the game may still be writing
+        }
+    }
+
+    public void Build()
+    {
+        if (guide.HasSteps && part != guide.Title) { if (part != null) { places.Clear(); if (!styling) scroll = 0; } part = guide.Title; }
+        Page p = new Page(notes);
+        if (notes.Folded) guide.BuildSmall(p); else if (styling) BuildStyle(p); else guide.Build(p, tab);
+        if (p.Rows.Count == 0 && !notes.Folded) p.Add(guide.Search == "" ? "这里暂时没有内容" : "没有找到“" + guide.Search + "”");
+        rows = p.Rows;
+        ShowBox();
+        box.SetBounds(S(18), TabsEnd + S(13), ClientSize.Width - S(56), S(22));
+        int y = 0;
+        foreach (Row r in rows) { if (r.Heading && y > 0) y += S(8); r.Y = y; MeasureRow(r); y += r.Height; }
+        contentHeight = rows.Count == 0 ? 0 : y + S(8);
+        ScrollTo(scroll);
+    }
+
+    // For pictures in tests: one page in full length.
+    public void ShowAll(int newTab, string search)
+    {
+        if (newTab < 0) { styling = true; newTab = 0; }
+        tab = newTab; tall = S(100); ClientSize = WantedSize(); CreateControl();
+        if (search != "") box.Text = search;
+        Build(); tall = Math.Min(BodyTop + contentHeight + S(40), 6000); ClientSize = WantedSize(); Build();
+    }
+    public string AsText()
+    {
+        StringBuilder t = new StringBuilder("[" + guide.Title + "] " + guide.State + (guide.Late ? " !" : "") + "\r\n");
+        foreach (Row r in rows)
+            t.Append(r.Heading ? "== " : r.Key != null ? (r.Done ? "[x] " : "[ ] ") : "").Append(r.Choices != null ? "< " + string.Join(" | ", r.Choices) + " > " + r.Chosen : r.Text)
+                .Append(r.Right == "" ? "" : "  <" + r.Right + ">").Append(r.Late ? " !" : "").Append(r.Note == "" ? "" : "  // " + r.Note.Replace("\n", " / ")).Append("\r\n");
+        return t.ToString();
+    }
+
+    const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+    static bool HasTick(Row r) { return !r.Heading && r.Key != null; }
+    int TextLeft(Row r) { return r.Heading ? S(10) : HasTick(r) ? S(36) : r.Icon != null || r.Indent ? S(44) : S(14); }
+    int RightWidth(Row r) { return r.Right == "" ? S(20) : S(28) + TextRenderer.MeasureText(r.Right, small, Size.Empty, TextFormatFlags.NoPrefix).Width; }
+    int TextWidth(Row r) { return ClientSize.Width - TextLeft(r) - RightWidth(r); }
+    int NoteWidth(Row r) { return ClientSize.Width - TextLeft(r) - S(20); }
+
+    void MeasureRow(Row r)
+    {
+        if (r.Choices != null) { r.Height = PlaceChoices(r, null, 0) + S(2); return; }
+        r.TextHeight = r.Heading ? S(24) : TextRenderer.MeasureText(r.Text, text, new Size(TextWidth(r), 9999), Wrap).Height;
+        r.Height = r.TextHeight + S(r.Heading ? 8 : 10) + (r.Note == "" ? 0 : TextRenderer.MeasureText(r.Note, small, new Size(NoteWidth(r), 9999), Wrap).Height + S(1));
+        if (r.Icon != null) r.Height = Math.Max(r.Height, S(32));
+    }
+
+    // Draws the small buttons, or only measures them without a Graphics.
+    int PlaceChoices(Row r, Graphics g, int top)
+    {
+        int x = S(10), y = S(4), high = S(24);
+        for (int i = 0; i < r.Choices.Length; i++)
+        {
+            int n = i, wide = TextRenderer.MeasureText(r.Choices[i], small, Size.Empty, TextFormatFlags.NoPrefix).Width + S(10);
+            if (x > S(10) && x + wide > ClientSize.Width - S(14)) { x = S(10); y += high + S(4); }
+            if (g != null)
+            {
+                Rectangle at = new Rectangle(x, top + y, wide, high);
+                bool on = r.On != null ? r.On(i) : i == r.Chosen; Color[] look = r.Looks == null ? null : r.Looks[i];
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath path = Rounded(at, S(8)))
+                {
+                    if (on || look != null) using (SolidBrush b = new SolidBrush(look != null ? look[0] : Marked)) g.FillPath(b, path);
+                    using (Pen p = new Pen(on ? look != null ? Ink : Faint : Line, on && look != null ? Math.Max(2, S(2)) : 1)) g.DrawPath(p, path);
+                }
+                g.SmoothingMode = SmoothingMode.Default;
+                TextRenderer.DrawText(g, r.Choices[i], small, at, look != null ? look[1] : Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                AddButton(at, delegate { r.Pick(n); if (!styling && !r.Stay) scroll = 0; Build(); });
+            }
+            x += wide + S(4);
+        }
+        if (r.Hint != null)
+        {
+            int side = S(18); if (x > S(10) && x + side > ClientSize.Width - S(14)) { x = S(10); y += high + S(4); }
+            if (g != null)
+            {
+                Rectangle at = new Rectangle(x + S(4), top + y + (high - side) / 2, side, side); bool over = hint != null && hint == r.Hint;
+                g.SmoothingMode = SmoothingMode.AntiAlias; using (Pen p = new Pen(over ? Ink : Faint)) g.DrawEllipse(p, at); g.SmoothingMode = SmoothingMode.Default;
+                TextRenderer.DrawText(g, "?", small, at, over ? Ink : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                Rectangle seen = Rectangle.Intersect(Rectangle.Inflate(at, S(4), S(4)), new Rectangle(0, BodyTop + covered, ClientSize.Width, BodyBottom - BodyTop - covered)); if (seen.Height > 0) hints.Add(new KeyValuePair<Rectangle, string>(seen, r.Hint));
+            }
+        }
+        return y + high + S(4);
+    }
+
+    // The text of a question mark, in a box below it or, without room there, above it.
+    readonly List<KeyValuePair<Rectangle, string>> hints = new List<KeyValuePair<Rectangle, string>>();
+    string hint;
+    void FindHint(Point p)
+    {
+        string now = null; foreach (KeyValuePair<Rectangle, string> h in hints) if (h.Key.Contains(p)) now = h.Value;
+        if (now != hint) { hint = now; Invalidate(); } if (now != null) Cursor = Cursors.Help;
+    }
+    public void ShowFirstHint() { if (hints.Count > 0) hint = hints[0].Value; }   // for pictures
+    void PaintHint(Graphics g)
+    {
+        int i = hint == null ? -1 : hints.FindIndex(delegate(KeyValuePair<Rectangle, string> h) { return h.Value == hint; }); if (i < 0) return;
+        Rectangle mark = hints[i].Key; int wide = ClientSize.Width - S(24), high = TextRenderer.MeasureText(hint, small, new Size(wide - S(20), 9999), Wrap).Height + S(18), y = mark.Bottom + S(2);
+        if (y + high > ClientSize.Height - S(6)) y = Math.Max(S(6), mark.Top - high - S(2) > S(6) ? mark.Top - high - S(2) : ClientSize.Height - S(6) - high);
+        Rectangle box = new Rectangle(S(12), y, wide, high); g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (GraphicsPath path = Rounded(box, S(8))) using (SolidBrush b = new SolidBrush(Paper)) using (Pen p = new Pen(Ink)) { g.FillPath(b, path); g.DrawPath(p, path); }
+        g.SmoothingMode = SmoothingMode.Default; TextRenderer.DrawText(g, hint, small, new Rectangle(box.X + S(10), box.Y + S(9), wide - S(20), high), Ink, Wrap);
+    }
+    protected override void OnMouseLeave(EventArgs e) { if (hint != null) { hint = null; Invalidate(); } base.OnMouseLeave(e); }
+
+    void ScrollTo(int y) { scroll = Math.Max(0, Math.Min(y, contentHeight - (BodyBottom - BodyTop))); Invalidate(); }
+
+    // The heading of the rows at the top stays in sight until the next one pushes it away.
+    Row Pinned(out int y)
+    {
+        Row top = null; y = 0;
+        foreach (Row r in rows)
+        {
+            if (!r.Heading) continue;
+            if (r.Y < scroll) { top = r; continue; }
+            if (top != null) y = Math.Min(0, r.Y - scroll - top.Height);
+            break;
+        }
+        return top;
+    }
+
+    void Turn(bool style, int to)
+    {
+        if (!notes.Folded) places[styling ? -1 : tab] = scroll; box.Text = ""; notes.Folded = false;
+        styling = style; tab = to;
+        if (!places.TryGetValue(styling ? -1 : tab, out scroll)) scroll = 0;
+        Build();
+    }
+    void Fold()
+    {
+        int at = styling ? -1 : tab; if (!notes.Folded) places[at] = scroll;
+        notes.Folded = !notes.Folded; notes.Save(); scroll = 0; if (!notes.Folded) places.TryGetValue(at, out scroll);
+        Build(); if (!notes.Folded) return;
+        ClientSize = WantedSize(); Build();
+    }
+
+    // Only the part that can be seen reacts to clicks.
+    int covered;
+    void AddButton(Rectangle r, Action act)
+    {
+        r = Rectangle.Intersect(r, new Rectangle(0, BodyTop + covered, ClientSize.Width, BodyBottom - BodyTop - covered));
+        if (r.Height > 0) buttons.Add(new KeyValuePair<Rectangle, Action>(r, act));
+    }
+
+    void Button(Graphics g, Rectangle r, string s, Font f, Color c, Color back, Action act)
+    {
+        if (back != Color.Empty) using (SolidBrush b = new SolidBrush(back)) g.FillRectangle(b, r);
+        TextRenderer.DrawText(g, s, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        buttons.Add(new KeyValuePair<Rectangle, Action>(r, act));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        int w = ClientSize.Width, h = ClientSize.Height;
+        buttons.Clear(); hints.Clear();
+        g.Clear(Paper);
+        if (rows.Count > 0) PaintRows(g);
+
+        TextFormatFlags one = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        using (SolidBrush b = new SolidBrush(Head)) g.FillRectangle(b, 0, 0, w, Top0);
+        int after = S(12) + TextRenderer.MeasureText(g, guide.Title, title).Width;
+        if (guide.HasSteps)
+        {
+            Button(g, new Rectangle(0, 0, S(34), Top0), "◀", small, HeadText, Color.Empty, delegate { guide.Move(-1); Build(); });
+            Button(g, new Rectangle(S(182), 0, S(34), Top0), "▶", small, HeadText, Color.Empty, delegate { guide.Move(1); Build(); });
+            TextRenderer.DrawText(g, guide.Title, title, new Rectangle(S(34), 0, S(148), Top0), HeadText, one | TextFormatFlags.HorizontalCenter);
+            after = S(216);
+        }
+        else TextRenderer.DrawText(g, guide.Title, title, new Rectangle(S(12), 0, w - S(96), Top0), HeadText, one);
+        if (changed != null) Button(g, new Rectangle(w - S(34), 0, S(34), Top0), "×", small, HeadText, Color.Empty, delegate { Hide(); });
+        else
+        {
+            Button(g, new Rectangle(w - S(34), 0, S(34), Top0), notes.Folded ? "＋" : "－", text, HeadText, Color.Empty, Fold);
+            Button(g, new Rectangle(w - S(80), 0, S(44), Top0), styling && !notes.Folded ? "返回" : "样式", small, HeadText, Color.Empty, delegate { Turn(!styling || notes.Folded, tab); });
+            if (guide.Away) Button(g, new Rectangle(S(218), 0, S(76), Top0), "回到当前", small, HeadText, Color.Empty, delegate { guide.Move(0); Build(); });
+            else MouseHint(g, small, HeadText, after, w - S(84), Top0);
+        }
+        TextRenderer.DrawText(g, guide.State, small, new Rectangle(S(12), Top0, w - S(24), S(24)), guide.Late ? Warn : Faint, one);
+        if (!notes.Folded)
+        {
+            string[] tabs = guide.Tabs;
+            int tw = w / tabs.Length;
+            for (int i = 0; i < tabs.Length && tabs.Length > 1; i++)
+            {
+                int n = i;
+                Button(g, new Rectangle(i * tw, TabsAt, i == tabs.Length - 1 ? w - i * tw : tw, S(30)), tabs[i], text, Ink, i == tab && !styling ? Marked : Color.Empty,
+                    delegate { Turn(false, n); notes.Set("tab", "" + n); });
+            }
+            string toggle = BottomText, extra = styling ? null : guide.Extra;
+            using (Pen p = new Pen(Line))
+            {
+                g.DrawLine(p, 0, TabsEnd, w, TabsEnd);
+                if (toggle != null) g.DrawLine(p, 0, BodyBottom, w, BodyBottom);
+            }
+            if (CanSearch)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath path = Rounded(new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28)), S(8))) using (Pen p = new Pen(box.Focused ? Ink : Faint)) g.DrawPath(p, path);
+                g.SmoothingMode = SmoothingMode.Default;
+                Rectangle field = TextField = new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28));
+                if (!box.Visible) TextRenderer.DrawText(g, guide.SearchHint(tab), text, new Rectangle(S(16), field.Y, field.Width - S(12), field.Height), Faint, one);
+                buttons.Add(new KeyValuePair<Rectangle, Action>(field, delegate { StartTyping(); Invalidate(); }));
+                if (box.Text != "") Button(g, new Rectangle(w - S(38), TabsEnd + S(8), S(24), S(28)), "×", text, Faint, Color.Empty, delegate { box.Text = ""; });
+            }
+            int half = extra == null ? w : w / 2;
+            if (toggle != null) Button(g, new Rectangle(0, BodyBottom + 1, half, h - BodyBottom - 1), toggle, small, Ink, Color.Empty, delegate { if (changed != null) { Hide(); return; } if (styling) Turn(false, tab); else { notes.All = !notes.All; notes.Save(); Build(); } });
+            if (toggle != null && extra != null) Button(g, new Rectangle(half, BodyBottom + 1, w - half, h - BodyBottom - 1), extra, small, guide.ExtraOn ? Warn : Ink, Color.Empty, delegate { guide.DoExtra(); Invalidate(); });
+        }
+        PaintTarget(g, buttons); PaintHint(g);
+        using (Pen p = new Pen(Head)) g.DrawRectangle(p, 0, 0, w - 1, h - 1);
+    }
+
+    void PaintRows(Graphics g)
+    {
+        int w = ClientSize.Width, view = BodyBottom - BodyTop, up; Row pinned = Pinned(out up);
+        covered = pinned == null ? 0 : pinned.Height + up;
+        foreach (Row r in rows)
+        {
+            int y = BodyTop + r.Y - scroll;
+            if (y + r.Height < TabsEnd || y > BodyBottom) continue;
+            if (r.Choices != null) { PlaceChoices(r, g, y); continue; }
+            Row row = r;
+            int left = TextLeft(r);
+            if (r.Heading) { PaintHeading(g, r, y); continue; }
+            TextRenderer.DrawText(g, r.Text, text, new Rectangle(left, y + S(4), TextWidth(r), r.TextHeight), r.Done ? Faint : Ink, Wrap);
+            if (r.Right != "") PaintRight(g, r, y, r.Late && r.Note == "" ? Warn : r.RightClick != null ? Ink : Faint);
+            if (r.Note != "") TextRenderer.DrawText(g, r.Note, small, new Rectangle(left, y + r.TextHeight + S(5), NoteWidth(r), r.Height), r.Late ? Warn : Faint, Wrap);
+            if (r.Icon != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(r.Icon, new Rectangle(S(12), y + S(3), S(26), S(26))); g.PixelOffsetMode = PixelOffsetMode.Default;
+            }
+            if (r.Swatch.A != 0)
+            {
+                Rectangle at = new Rectangle(w - S(54), y + S(5), S(38), S(16));
+                using (SolidBrush b = new SolidBrush(r.Swatch)) g.FillRectangle(b, at);
+                using (Pen p = new Pen(Faint)) g.DrawRectangle(p, at);
+            }
+            Rectangle all = new Rectangle(0, y, w - S(10), r.Height);
+            if (r.Click != null) AddButton(all, delegate { row.Click(); Build(); });
+            if (r.RightClick != null)
+            {
+                all.Width = w - RightWidth(r) + S(8);
+                AddButton(new Rectangle(all.Right, y, w - S(10) - all.Right, r.Height), delegate { row.RightClick(); });
+            }
+            if (!HasTick(r)) continue;
+            PaintTick(g, new Rectangle(S(13), y + S(7), S(14), S(14)), r);
+            if (!r.Auto) AddButton(all, delegate { notes.Toggle(row.Key); Build(); });
+        }
+        if (pinned != null)
+        {
+            using (SolidBrush b = new SolidBrush(Paper)) g.FillRectangle(b, 0, BodyTop, w, covered);
+            PaintHeading(g, pinned, BodyTop + up);
+        }
+        using (SolidBrush b = new SolidBrush(Paper)) { g.FillRectangle(b, 0, Top0, w, BodyTop - Top0); g.FillRectangle(b, 0, BodyBottom, w, ClientSize.Height - BodyBottom); }
+        if (contentHeight > view)
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(barDrag ? 200 : 110, Faint))) g.FillRectangle(b, w - S(8), BodyTop + BarAt(view), S(5), BarSize(view));
+    }
+    int BarSize(int view) { return Math.Max(S(24), (int)((long)view * view / contentHeight)); }
+    int BarAt(int view) { return (int)((long)(view - BarSize(view)) * scroll / Math.Max(1, contentHeight - view)); }
+
+    void PaintHeading(Graphics g, Row r, int y)
+    {
+        int w = ClientSize.Width;
+        TextRenderer.DrawText(g, r.Text, bold, new Point(TextLeft(r), y + S(4)), Ink, TextFormatFlags.NoPrefix);
+        PaintRight(g, r, y, Faint);
+        using (Pen p = new Pen(Line)) g.DrawLine(p, S(12), y + r.TextHeight + S(2), w - S(14), y + r.TextHeight + S(2));
+        if (r.Note != "") TextRenderer.DrawText(g, r.Note, small, new Rectangle(TextLeft(r), y + r.TextHeight + S(5), NoteWidth(r), r.Height), Faint, Wrap);
+    }
+    void PaintRight(Graphics g, Row r, int y, Color c) { TextRenderer.DrawText(g, r.Right, small, new Rectangle(0, y + S(5), ClientSize.Width - S(16), S(20)), c, TextFormatFlags.Right | TextFormatFlags.NoPrefix); }
+
+    // Automatic ticks are grey and cannot be changed.
+    void PaintTick(Graphics g, Rectangle b, Row r)
+    {
+        using (Pen p = new Pen(r.Auto ? Line : Faint, Math.Max(1, S(1)))) g.DrawRectangle(p, b);
+        if (!r.Done) return;
+        using (Pen p = new Pen(r.Auto ? Faint : Ink, S(2)))
+            g.DrawLines(p, new[] { new Point(b.X + b.Width / 5, b.Y + b.Height / 2), new Point(b.X + b.Width * 2 / 5, b.Y + b.Height * 3 / 4), new Point(b.X + b.Width * 4 / 5, b.Y + b.Height / 4) });
+    }
+
+    // The bar stays under the mouse where it was taken; a click beside it brings it there.
+    int barGrab;
+    void DragBar(int y) { int view = BodyBottom - BodyTop; ScrollTo((int)((long)(y - barGrab - BodyTop) * (contentHeight - view) / Math.Max(1, view - BarSize(view)))); }
+    void TakeBar(int y)
+    {
+        int view = BodyBottom - BodyTop, at = BodyTop + BarAt(view), size = BarSize(view);
+        barGrab = y >= at && y < at + size ? y - at : size / 2; barDrag = true; DragBar(y);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e) { ScrollTo(scroll - e.Delta * S(90) / 120); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        if (changed == null && TakeEdge(e.Location, S(5), !notes.Folded)) { if (e.Clicks == 2) { LeaveEdge(); notes.Wide = Notes.Width; notes.Tall = Notes.Height; notes.Save(); } return; }
+        if (e.X > ClientSize.Width - S(14) && e.Y > BodyTop && e.Y < BodyBottom && contentHeight > BodyBottom - BodyTop) { TakeBar(e.Y); return; }
+        for (int i = buttons.Count - 1; i >= 0; i--) if (buttons[i].Key.Contains(e.Location)) { buttons[i].Value(); return; }
+        if (e.Y >= S(62)) return;
+        if (e.Clicks == 2 && changed == null) { Fold(); return; }
+        moving = true; grab = e.Location;
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (Sizing)
+        {
+            Rectangle r = DragEdge(e.Location, new Size(S(280), notes.Folded ? Height : S(220)));
+            if (r != Bounds) { Bounds = r; Build(); Update(); }
+            return;
+        }
+        if (!barDrag && !moving) { ShowTarget(e.Location, S(5), changed == null, !notes.Folded, buttons); FindHint(e.Location); }
+        if (barDrag) DragBar(e.Y);
+        if (moving) Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (barDrag) { barDrag = false; Invalidate(); }
+        if (Sizing) { LeaveEdge(); notes.Wide = (int)Math.Round(Width / scale); if (!notes.Folded) notes.Tall = (int)Math.Round(Height / scale); }
+        else if (!moving) return;
+        moving = false; notes.X = Left - gameAt.X; notes.Y = Top - gameAt.Y; notes.Save();
+    }
+    protected override void OnFormClosed(FormClosedEventArgs e) { timer.Stop(); guide.Close(); base.OnFormClosed(e); }
+}

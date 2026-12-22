@@ -1,0 +1,22 @@
+﻿// Stands in for a game in test.ps1: only a window. Ends by itself after 50 seconds.
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Drawing;
+using System.Windows.Forms;
+
+static class FakeGame
+{
+    [DllImport("user32")] static extern bool ClipCursor(ref Rectangle r);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [STAThread]
+    static void Main()
+    {
+        Form f = new Form(); f.Text = "FakeGame"; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(60, 60); f.ClientSize = new Size(900, 600);
+        Timer t = new Timer(); t.Interval = 50000; t.Tick += delegate { f.Close(); }; t.Start();
+        // Keeps the mouse inside while it has the focus and a file "lock" lies beside it.
+        Timer k = new Timer(); k.Interval = 30; k.Start();
+        k.Tick += delegate { if (!File.Exists("lock") || GetForegroundWindow() != f.Handle) return; Rectangle r = f.RectangleToScreen(f.ClientRectangle); r = new Rectangle(r.Left, r.Top, r.Right, r.Bottom); ClipCursor(ref r); };
+        Application.Run(f);
+    }
+}
