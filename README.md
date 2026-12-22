@@ -2,11 +2,11 @@
 
 <img src="assets/icon.png" width="110" alt="ModKitty">
 
-# ModKitty
+# ModKitty 以撒助手
 
-打开游戏时自动运行 mod，关闭游戏时自动停止
+《以撒的结合：忏悔+》专用的道具说明和攻略浮窗
 
-自带**以撒助手**：《以撒的结合：忏悔+》的道具说明和攻略浮窗
+打开游戏时自动出现，关闭游戏时自动停止
 
 ### [⬇ 下载](../../releases/latest/download/ModKitty.zip)
 
@@ -27,7 +27,7 @@ Windows 10 / 11
 
 <img src="images/list.png" width="640" alt="mod 列表">
 
-## 以撒助手
+## 功能
 
 <img src="images/items.png" width="390" alt="道具页"> <img src="images/small.png" width="390" alt="缩小后">
 

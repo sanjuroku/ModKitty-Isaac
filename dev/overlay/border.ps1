@@ -19,11 +19,11 @@ function Send-F10($From) {
     if ([Border]::Front() -ne $From) { throw 'The test window lost the focus.' }
     [Border]::keybd_event(0x79, 0, 0, 0); Start-Sleep -Milliseconds 130; [Border]::keybd_event(0x79, 0, 2, 0); Start-Sleep -Milliseconds 450
 }
-# The title bar folds the window; each page keeps its place.
+# The title bar folds the window (some guides keep a few rows); each page keeps its place.
 function Test-Pages($Window, $U, [int]$Other, [string]$Folder) {
     $at = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Start-Sleep -Milliseconds 400
     $small = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Start-Sleep -Milliseconds 400
-    Check 'double click on the title folds and unfolds' ($small[1] -lt 80 * $U -and "$([Border]::Size($Window))" -eq "$at") "$at -> $small -> $([Border]::Size($Window))"
+    Check 'double click on the title folds and unfolds' ($small[1] -lt $at[1] -and "$([Border]::Size($Window))" -eq "$at") "$at -> $small -> $([Border]::Size($Window))"
     Save-Window $Window "$Folder\top.png"; [Border]::Wheel($Window, -240); Start-Sleep -Milliseconds 300; Save-Window $Window "$Folder\scrolled.png"
     foreach ($x in $Other, 20) { [Border]::Drag($Window, [int]($x * $U), [int](78 * $U), [int]($x * $U), [int](78 * $U)); Start-Sleep -Milliseconds 350 }
     Save-Window $Window "$Folder\back.png"
