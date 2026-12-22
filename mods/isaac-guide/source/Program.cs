@@ -87,7 +87,7 @@ class IsaacGuide : Guide
         List<string> names = new List<string>(); names.Add("看屏幕认道具：" + (Screen ? "开" : "关")); if (!modsOff) names.Add("实时读取道具：" + (Live ? "开" : "关"));
         Row r = p.Choose(names.ToArray(), -1, delegate(int i) { if (i == 0) Notes.Set(ScreenKey, Screen ? "0" : "1"); else Notes.Set("live", Live ? "0" : "1"); });
         r.On = delegate(int i) { return i == 0 ? Screen : Live; }; r.Stay = true;
-        r.Hint = "怎么认出道具\n1. 每两秒截一次游戏窗口那一块画面。\n2. 拿 900 多个道具和饰品，以及魂石、特殊卡牌的图标，在画面上逐个位置比对颜色和形状（图像匹配）。先用几个亮点和暗点快速排除，剩下的再细比，相似度到 92% 才显示。\n3. 认出是哪个之后，从已安装的 External Item Descriptions 里找中文说明。\n\n数据处理\n识别不联网，全部在本机计算。截图只放在内存里，比完就丢，不存盘也不上传。不读取游戏的内存，也不改游戏。\n\n太暗、被挡住或长得很像的，可能认错或认不出。";
+        r.Hint = "屏幕识别如何认出道具\n1. 每两秒截一次游戏窗口那一块画面。\n2. 拿 900 多个道具和饰品，以及魂石、特殊卡牌的图标，在画面上逐个位置比对颜色和形状（图像匹配）。先用几个亮点和暗点快速排除，剩下的再细比，相似度到 92% 才显示。\n3. 认出是哪个之后，从已安装的 External Item Descriptions 里找中文说明。\n\n数据处理\n识别不联网，全部在本机计算。截图只放在内存里，比完就丢，不存盘也不上传。不读取游戏的内存，也不改游戏。\n\n太暗、被挡住或长得很像的，可能认错或认不出。";
     }
 
     int Int(string key) { return Convert.ToInt32(run[key]); }

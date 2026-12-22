@@ -28,11 +28,15 @@ class Style
     readonly string file;
     public string Theme = Themes[0], Font;
     public int Size = 100, Opacity = 100;   // percent
+    public bool Text = true, Shadow = true; // the text stays solid when the background is transparent, and has a shadow then
+    public bool Apart { get { return Text && Opacity < 100; } }
+    public const int Least = 60;            // text that fades along could not be read below this
+    public double Shown { get { return (Text ? Opacity : Math.Max(Least, Opacity)) / 100.0; } }
     Color[] colours = Parse(Colours[0]);
 
     public Color Paper { get { return colours[0]; } }
     public Color Ink { get { return colours[1]; } }
-    public Color Faint { get { return colours[2]; } }
+    public Color Faint { get { return Apart ? Color.FromArgb((colours[1].R + colours[2].R) / 2, (colours[1].G + colours[2].G) / 2, (colours[1].B + colours[2].B) / 2) : colours[2]; } }   // easier to read on the game
     public Color Line { get { return colours[3]; } }
     public Color Head { get { return colours[4]; } }
     public Color HeadText { get { return colours[5]; } }
@@ -51,7 +55,9 @@ class Style
             if (key == "theme") Choose(value);
             else if (key == "font" && value != "") Font = value;
             else if (key == "size" && int.TryParse(value, out n)) Size = Math.Max(70, Math.Min(200, n));
-            else if (key == "opacity" && int.TryParse(value, out n)) Opacity = Math.Max(40, Math.Min(100, n));
+            else if (key == "opacity" && int.TryParse(value, out n)) Opacity = Math.Max(5, Math.Min(100, n));
+            else if (key == "text") Text = value != "0";
+            else if (key == "shadow") Shadow = value != "0";
             else if (key == "colours" && Theme == Custom) { Color[] c = Parse(value); if (c != null) colours = c; }
         }
     }
@@ -80,6 +86,6 @@ class Style
         if (file == null) return;
         string[] c = Array.ConvertAll(colours, delegate(Color x) { return (x.ToArgb() & 0xffffff).ToString("X6"); });
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        File.WriteAllLines(file, new[] { "theme=" + Theme, "font=" + Font, "size=" + Size, "opacity=" + Opacity, "colours=" + string.Join(" ", c) }, Encoding.UTF8);
+        File.WriteAllLines(file, new[] { "theme=" + Theme, "font=" + Font, "size=" + Size, "opacity=" + Opacity, "text=" + (Text ? 1 : 0), "shadow=" + (Shadow ? 1 : 0), "colours=" + string.Join(" ", c) }, Encoding.UTF8);
     }
 }

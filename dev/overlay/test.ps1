@@ -20,7 +20,10 @@ public static class V {
   [DllImport("user32")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
   [DllImport("user32")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, int f);
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
-  public static IntPtr[] Of(int pid) { var l = new System.Collections.Generic.List<IntPtr>(); EnumWindows(delegate(IntPtr h, IntPtr p) { int i; GetWindowThreadProcessId(h, out i); if (i == pid && IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l.ToArray(); }
+  [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
+  // The text over a transparent background is a window of its own; clicks go through it.
+  public static IntPtr[] Of(int pid) { return Array.FindAll(All(pid), delegate(IntPtr h) { return (GetWindowLong(h, -20) & 0x20) == 0; }); }
+  public static IntPtr[] All(int pid) { var l = new System.Collections.Generic.List<IntPtr>(); EnumWindows(delegate(IntPtr h, IntPtr p) { int i; GetWindowThreadProcessId(h, out i); if (i == pid && IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l.ToArray(); }
   [DllImport("user32")] public static extern bool GetClipCursor(int[] r);
   public static bool Locked() { int[] r = new int[4]; GetClipCursor(r); return r[2] - r[0] < 1500 && r[3] - r[1] < 1000; }
   [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
@@ -89,7 +92,8 @@ try {
     foreach ($at in (332, 19), (134, (148 + $down)), (88, (399 + $down))) { [V]::Click($h, [int]($at[0] * $u), [int]($at[1] * $u)); Start-Sleep -Milliseconds 400 }
     [V]::Shot($h, "$Work\style.png")
     $style = if (Test-Path "$Work\overlay-style.txt") { (Get-Content "$Work\overlay-style.txt" -Encoding UTF8) -join ';' }
-    Check 'style changes' ($style -match 'colours=23252B' -and $style -match 'opacity=90') $style
+    Check 'style changes' ($style -match 'colours=23252B' -and $style -match 'opacity=80') $style
+    Check 'text has its own window' ([V]::All($o.Id).Count -eq 2) ([V]::All($o.Id).Count)
     [V]::Click($h, [int](332 * $u), [int](19 * $u)); Start-Sleep -Milliseconds 300
     Check 'style leaves the focus alone' ([V]::Front() -eq $g.Id -and [V]::Of($o.Id).Count -eq 1)
     Test-Border $h $o $g "$Work\wide.png"
@@ -98,8 +102,8 @@ try {
     Send-F10 $g.Id; Check 'F10 frees the mouse' ($locked -and -not [V]::Locked()) "locked before: $locked, after: $([V]::Locked())"
     Send-F10 $o.Id; Check 'and the game takes it again' ([V]::Locked())
     Remove-Item "$Work\lock"
-    Send-Key 0x78; Check 'F9 hides' ([V]::Of($o.Id).Count -eq 0)
-    Send-Key 0x78; Check 'F9 shows' ([V]::Of($o.Id).Count -eq 1)
+    Send-Key 0x78; Check 'F9 hides' ([V]::All($o.Id).Count -eq 0)
+    Send-Key 0x78; Check 'F9 shows' ([V]::Of($o.Id).Count -eq 1 -and [V]::All($o.Id).Count -eq 2)
     $second = Start-Guide $Game $More; $null = $second.WaitForExit(6000); Check 'second copy' ($second.HasExited -and $second.ExitCode -eq 3) $second.ExitCode
     $null = $g.CloseMainWindow(); Check 'ends with the game' ($o.WaitForExit(5000) -and $o.ExitCode -eq 0) $o.ExitCode
 } catch { $script:Fails++; "FAIL $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }

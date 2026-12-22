@@ -29,6 +29,97 @@ static class Native
     [DllImport("user32")] public static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32")] public static extern bool ClipCursor(IntPtr r);
     [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLEND { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr screen, ref POINT at, ref POINT size, IntPtr dc, ref POINT from, int key, ref BLEND blend, int flags);
+    [DllImport("user32")] public static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32")] public static extern IntPtr CreateDIBSection(IntPtr dc, int[] head, uint use, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32")] public static extern bool GdiFlush();
+    [DllImport("gdi32")] public static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32")] public static extern bool DeleteObject(IntPtr o);
+}
+
+// Lies exactly over a window that lets the game shine through and has its text and pictures, so that only the background is transparent.
+class Letters : Form
+{
+    public Letters(Form below) { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; Owner = below; }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams p = base.CreateParams; p.ExStyle |= 0x8 | 0x20 | 0x80 | 0x80000 | 0x08000000; return p; }   // TOPMOST | TRANSPARENT (clicks go through) | TOOLWINDOW | LAYERED | NOACTIVATE
+    }
+    public void Put(Bitmap picture, Point at)
+    {
+        IntPtr screen = Native.GetDC(IntPtr.Zero), dc = Native.CreateCompatibleDC(screen), b = picture.GetHbitmap(Color.FromArgb(0)), old = Native.SelectObject(dc, b);
+        Native.POINT to = new Native.POINT(), size = new Native.POINT(), from = new Native.POINT(); to.X = at.X; to.Y = at.Y; size.X = picture.Width; size.Y = picture.Height;
+        Native.BLEND blend = new Native.BLEND(); blend.Alpha = 255; blend.Format = 1;
+        Native.UpdateLayeredWindow(Handle, screen, ref to, ref size, dc, ref from, 0, ref blend, 2);
+        Native.SelectObject(dc, old); Native.DeleteObject(b); Native.DeleteDC(dc); Native.ReleaseDC(IntPtr.Zero, screen);
+        if (!Visible) Show();
+    }
+
+    // A soft light edge around dark letters and a dark one around light letters. "words" are the parts that get one.
+    public static Bitmap Picture(Size size, List<Action<Graphics, Color>> parts, List<Action<Graphics, Color>> words, int wide)
+    {
+        byte[] p = Cut(size, parts);
+        if (words != null)
+        {
+            byte[] w = Cut(size, words); int[] cover = new int[w.Length / 4], light = new int[w.Length / 4];
+            for (int i = 0; i < cover.Length; i++) { cover[i] = w[i * 4 + 3]; light[i] = (w[i * 4] + w[i * 4 + 1] * 2 + w[i * 4 + 2]) / 4; }
+            for (int n = 0; n < 2; n++) { cover = Blur(Blur(cover, size.Width, 1, wide), size.Width, size.Width, wide); light = Blur(Blur(light, size.Width, 1, wide), size.Width, size.Width, wide); }
+            for (int i = 0; i < cover.Length; i++)
+            {
+                if (cover[i] == 0) continue;
+                int alpha = Math.Min(240, cover[i] * 7), at = i * 4, rest = 255 - p[at + 3], tone = light[i] * 2 < cover[i] ? alpha : 0;
+                for (int c = 0; c < 3; c++) p[at + c] = (byte)Math.Min(255, p[at + c] + tone * rest / 255);
+                p[at + 3] = (byte)Math.Min(255, p[at + 3] + alpha * rest / 255);
+            }
+        }
+        Bitmap b = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+        BitmapData d = b.LockBits(new Rectangle(Point.Empty, size), ImageLockMode.WriteOnly, b.PixelFormat); Marshal.Copy(p, 0, d.Scan0, p.Length); b.UnlockBits(d);
+        return b;
+    }
+    // The mean of the points up to "wide" before and after, in a row (step 1) or in a column (step = width).
+    static int[] Blur(int[] from, int width, int step, int wide)
+    {
+        int[] to = new int[from.Length]; int lines = step == 1 ? from.Length / width : width, count = from.Length / lines, all = 2 * wide + 1;
+        for (int line = 0; line < lines; line++)
+        {
+            int first = step == 1 ? line * width : line, sum = 0;
+            for (int i = 0; i < Math.Min(wide, count); i++) sum += from[first + i * step];
+            for (int i = 0; i < count; i++)
+            {
+                if (i + wide < count) sum += from[first + (i + wide) * step];
+                if (i - wide > 0) sum -= from[first + (i - wide - 1) * step];
+                to[first + i * step] = sum / all;
+            }
+        }
+        return to;
+    }
+    // Drawn on black and on white, a point tells how much of it is covered and with which colour.
+    static byte[] Cut(Size size, List<Action<Graphics, Color>> parts)
+    {
+        byte[] dark = Points(size, parts, Color.Black), light = Points(size, parts, Color.White);
+        for (int i = 0; i < dark.Length; i += 4)
+        {
+            int cover = 255 - (light[i] + light[i + 1] + light[i + 2] - dark[i] - dark[i + 1] - dark[i + 2]) / 3;   // ClearType covers each colour differently
+            for (int c = 0; c < 3; c++) { int own = 255 - light[i + c] + dark[i + c]; dark[i + c] = own <= 0 ? (byte)0 : (byte)Math.Min(cover, dark[i + c] * cover / own); }
+            dark[i + 3] = (byte)cover;
+        }
+        return dark;
+    }
+    // On a real drawing surface: in a Bitmap the edges of the letters would be mixed with a colour of GDI+.
+    static byte[] Points(Size size, List<Action<Graphics, Color>> parts, Color back)
+    {
+        int[] head = { 40, size.Width, -size.Height, 1 | 32 << 16, 0, 0, 0, 0, 0, 0 };   // BITMAPINFOHEADER: 32 bits a point, from the top down
+        IntPtr bits, dc = Native.CreateCompatibleDC(IntPtr.Zero), h = Native.CreateDIBSection(dc, head, 0, out bits, IntPtr.Zero, 0), old = Native.SelectObject(dc, h);
+        byte[] p = new byte[size.Width * size.Height * 4];
+        using (Graphics g = Graphics.FromHdc(dc)) { g.Clear(back); foreach (Action<Graphics, Color> part in parts) part(g, back); g.Flush(FlushIntention.Sync); }
+        Native.GdiFlush(); if (bits != IntPtr.Zero) Marshal.Copy(bits, p, 0, p.Length);
+        Native.SelectObject(dc, old); Native.DeleteObject(h); Native.DeleteDC(dc); return p;
+    }
 }
 
 // Never takes the focus from the game.
@@ -49,6 +140,27 @@ class QuietForm : Form
         AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; TopMost = true;
     }
     protected override bool ShowWithoutActivation { get { return true; } }
+
+    // What stays solid while the background is transparent, in the order of painting.
+    readonly List<Action<Graphics, Color>> solid = new List<Action<Graphics, Color>>(), words = new List<Action<Graphics, Color>>();
+    Letters letters;
+    protected void StartPaint() { solid.Clear(); words.Clear(); glow = 9; }
+    int glow;   // how wide the shadow is, by the smallest font
+    protected void Solid(Graphics g, Action<Graphics> draw) { if (!Style.Now.Apart) draw(g); else solid.Add(delegate(Graphics o, Color back) { draw(o); }); }
+    protected void Words(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags flags) { Solid(g, delegate(Graphics o) { TextRenderer.DrawText(o, s, f, r, c, flags); }); if (!Style.Now.Apart) return; words.Add(solid[solid.Count - 1]); glow = Math.Min(glow, Math.Max(1, (int)Math.Round(f.Size * 0.11))); }
+    protected void ShadowToo() { if (Style.Now.Apart) words.Add(solid[solid.Count - 1]); }   // for the picture painted just now
+    // Something was painted over this place.
+    protected void Covered(Rectangle r) { if (!Style.Now.Apart) return; solid.Add(delegate(Graphics o, Color back) { using (SolidBrush b = new SolidBrush(back)) o.FillRectangle(b, r); }); words.Add(solid[solid.Count - 1]); }
+    public Bitmap SolidPicture() { return Letters.Picture(ClientSize, solid, Style.Now.Shadow ? words : null, glow); }
+    protected void EndPaint()
+    {
+        if (!Style.Now.Apart || !Visible) { if (letters != null) letters.Hide(); return; }
+        if (letters == null) letters = new Letters(this);
+        using (Bitmap b = SolidPicture()) letters.Put(b, Location);
+    }
+    protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); if (letters != null && letters.Visible) letters.Location = Location; }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && letters != null) letters.Hide(); else if (Visible) Invalidate(); }
+
     protected override CreateParams CreateParams
     {
         get { CreateParams p = base.CreateParams; p.ExStyle |= 0x8 | 0x80 | 0x08000000; return p; }   // TOPMOST | TOOLWINDOW | NOACTIVATE
@@ -87,7 +199,7 @@ class QuietForm : Form
         {
             int wide = TextRenderer.MeasureText(g, s, font).Width;
             if (right - left < wide) continue;
-            TextRenderer.DrawText(g, s, font, new Rectangle(right - wide, 0, wide, height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            Words(g, s, font, new Rectangle(right - wide, 0, wide, height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             return;
         }
     }
@@ -299,7 +411,7 @@ class Overlay : QuietForm
         foreach (Font f in new[] { text, bold, small, title }) if (f != null) f.Dispose();
         text = MakeFont(S(14), FontStyle.Regular); bold = MakeFont(S(14), FontStyle.Bold); small = MakeFont(S(12), FontStyle.Regular); title = MakeFont(S(17), FontStyle.Bold);
         BackColor = Paper; box.Font = text; box.BackColor = Paper; box.ForeColor = Ink;
-        Opacity = s.Opacity / 100.0;
+        Opacity = s.Shown;
     }
     void ChangeStyle(Action change)
     {
@@ -332,11 +444,16 @@ class Overlay : QuietForm
         });
         p.Heading(at, "字体", "");
         at = p.Rows.Count;
-        int[] sizes = { 85, 100, 115, 130, 150 }, solid = { 100, 90, 80, 70, 60 };
+        int[] sizes = { 85, 100, 115, 130, 150 }, solid = { 100, 80, 60, 40, 20, 5 };
+        if (!s.Text) solid = Array.FindAll(solid, delegate(int v) { return v >= Style.Least; });
         p.Choose(new[] { "小", "标准", "大", "更大", "特大" }, Array.IndexOf(sizes, s.Size), delegate(int i) { ChangeStyle(delegate { s.Size = sizes[i]; }); });
         p.Heading(at, "大小", "");
         at = p.Rows.Count;
-        p.Choose(Array.ConvertAll(solid, delegate(int v) { return v == 100 ? "不透明" : v + "%"; }), Array.IndexOf(solid, s.Opacity), delegate(int i) { ChangeStyle(delegate { s.Opacity = solid[i]; }); });
+        p.Choose(Array.ConvertAll(solid, delegate(int v) { return v == 100 ? "不透明" : v + "%"; }), Array.IndexOf(solid, (int)Math.Round(s.Shown * 100)), delegate(int i) { ChangeStyle(delegate { s.Opacity = solid[i]; }); });
+        Row keep = p.Add("文字始终保持可见", "背景透明时，文字和图标不跟着变淡");
+        keep.Key = ""; keep.Done = s.Text; keep.Click = delegate { ChangeStyle(delegate { s.Text = !s.Text; }); };
+        Row shadow = p.Add("文字加阴影", "上面一项勾选时才有");
+        shadow.Key = ""; shadow.Done = s.Shadow; shadow.Click = delegate { ChangeStyle(delegate { s.Shadow = !s.Shadow; }); };
         p.Heading(at, "透明度", "");
         at = p.Rows.Count;
         p.Add("F9 显示或隐藏");
@@ -499,10 +616,11 @@ class Overlay : QuietForm
                 using (GraphicsPath path = Rounded(at, S(8)))
                 {
                     if (on || look != null) using (SolidBrush b = new SolidBrush(look != null ? look[0] : Marked)) g.FillPath(b, path);
-                    using (Pen p = new Pen(on ? look != null ? Ink : Faint : Line, on && look != null ? Math.Max(2, S(2)) : 1)) g.DrawPath(p, path);
+                    if (on) Solid(g, delegate(Graphics o) { o.SmoothingMode = SmoothingMode.AntiAlias; using (GraphicsPath edge = Rounded(at, S(8))) using (Pen p = new Pen(look != null ? Ink : Faint, look != null ? Math.Max(2, S(2)) : 1)) o.DrawPath(p, edge); o.SmoothingMode = SmoothingMode.Default; });
+                    else using (Pen p = new Pen(Line)) g.DrawPath(p, path);
                 }
                 g.SmoothingMode = SmoothingMode.Default;
-                TextRenderer.DrawText(g, r.Choices[i], small, at, look != null ? look[1] : Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                Words(g, r.Choices[i], small, at, look != null ? look[1] : Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 AddButton(at, delegate { r.Pick(n); if (!styling && !r.Stay) scroll = 0; Build(); });
             }
             x += wide + S(4);
@@ -514,14 +632,14 @@ class Overlay : QuietForm
             {
                 Rectangle at = new Rectangle(x + S(4), top + y + (high - side) / 2, side, side); bool over = hint != null && hint == r.Hint;
                 g.SmoothingMode = SmoothingMode.AntiAlias; using (Pen p = new Pen(over ? Ink : Faint)) g.DrawEllipse(p, at); g.SmoothingMode = SmoothingMode.Default;
-                TextRenderer.DrawText(g, "?", small, at, over ? Ink : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                Words(g, "?", small, at, over ? Ink : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 Rectangle seen = Rectangle.Intersect(Rectangle.Inflate(at, S(4), S(4)), new Rectangle(0, BodyTop + covered, ClientSize.Width, BodyBottom - BodyTop - covered)); if (seen.Height > 0) hints.Add(new KeyValuePair<Rectangle, string>(seen, r.Hint));
             }
         }
         return y + high + S(4);
     }
 
-    // The text of a question mark, in a box below it or, without room there, above it.
+    // The text of a question mark, its first line in bold, in a box below it or, without room there, above it.
     readonly List<KeyValuePair<Rectangle, string>> hints = new List<KeyValuePair<Rectangle, string>>();
     string hint;
     void FindHint(Point p)
@@ -533,11 +651,14 @@ class Overlay : QuietForm
     void PaintHint(Graphics g)
     {
         int i = hint == null ? -1 : hints.FindIndex(delegate(KeyValuePair<Rectangle, string> h) { return h.Value == hint; }); if (i < 0) return;
-        Rectangle mark = hints[i].Key; int wide = ClientSize.Width - S(24), high = TextRenderer.MeasureText(hint, small, new Size(wide - S(20), 9999), Wrap).Height + S(18), y = mark.Bottom + S(2);
+        int cut = hint.IndexOf('\n'); string head = cut < 0 ? "" : hint.Substring(0, cut), body = hint.Substring(cut + 1);
+        Rectangle mark = hints[i].Key; int wide = ClientSize.Width - S(24), top = head == "" ? 0 : TextRenderer.MeasureText(head, bold, new Size(wide - S(20), 9999), Wrap).Height + S(4);
+        int high = top + TextRenderer.MeasureText(body, small, new Size(wide - S(20), 9999), Wrap).Height + S(18), y = mark.Bottom + S(2);
         if (y + high > ClientSize.Height - S(6)) y = Math.Max(S(6), mark.Top - high - S(2) > S(6) ? mark.Top - high - S(2) : ClientSize.Height - S(6) - high);
         Rectangle box = new Rectangle(S(12), y, wide, high); g.SmoothingMode = SmoothingMode.AntiAlias;
         using (GraphicsPath path = Rounded(box, S(8))) using (SolidBrush b = new SolidBrush(Paper)) using (Pen p = new Pen(Ink)) { g.FillPath(b, path); g.DrawPath(p, path); }
-        g.SmoothingMode = SmoothingMode.Default; TextRenderer.DrawText(g, hint, small, new Rectangle(box.X + S(10), box.Y + S(9), wide - S(20), high), Ink, Wrap);
+        Covered(box); g.SmoothingMode = SmoothingMode.Default; if (top > 0) Words(g, head, bold, new Rectangle(box.X + S(10), box.Y + S(9), wide - S(20), top), Ink, Wrap);
+        Words(g, body, small, new Rectangle(box.X + S(10), box.Y + S(9) + top, wide - S(20), high), Ink, Wrap);
     }
     protected override void OnMouseLeave(EventArgs e) { if (hint != null) { hint = null; Invalidate(); } base.OnMouseLeave(e); }
 
@@ -583,7 +704,7 @@ class Overlay : QuietForm
     void Button(Graphics g, Rectangle r, string s, Font f, Color c, Color back, Action act)
     {
         if (back != Color.Empty) using (SolidBrush b = new SolidBrush(back)) g.FillRectangle(b, r);
-        TextRenderer.DrawText(g, s, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        Words(g, s, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         buttons.Add(new KeyValuePair<Rectangle, Action>(r, act));
     }
 
@@ -591,21 +712,22 @@ class Overlay : QuietForm
     {
         Graphics g = e.Graphics;
         int w = ClientSize.Width, h = ClientSize.Height;
-        buttons.Clear(); hints.Clear();
+        buttons.Clear(); hints.Clear(); StartPaint();
         g.Clear(Paper);
         if (rows.Count > 0) PaintRows(g);
 
         TextFormatFlags one = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         using (SolidBrush b = new SolidBrush(Head)) g.FillRectangle(b, 0, 0, w, Top0);
+        Covered(new Rectangle(0, 0, w, Top0));
         int after = S(12) + TextRenderer.MeasureText(g, guide.Title, title).Width;
         if (guide.HasSteps)
         {
             Button(g, new Rectangle(0, 0, S(34), Top0), "◀", small, HeadText, Color.Empty, delegate { guide.Move(-1); Build(); });
             Button(g, new Rectangle(S(182), 0, S(34), Top0), "▶", small, HeadText, Color.Empty, delegate { guide.Move(1); Build(); });
-            TextRenderer.DrawText(g, guide.Title, title, new Rectangle(S(34), 0, S(148), Top0), HeadText, one | TextFormatFlags.HorizontalCenter);
+            Words(g, guide.Title, title, new Rectangle(S(34), 0, S(148), Top0), HeadText, one | TextFormatFlags.HorizontalCenter);
             after = S(216);
         }
-        else TextRenderer.DrawText(g, guide.Title, title, new Rectangle(S(12), 0, w - S(96), Top0), HeadText, one);
+        else Words(g, guide.Title, title, new Rectangle(S(12), 0, w - S(96), Top0), HeadText, one);
         if (changed != null) Button(g, new Rectangle(w - S(34), 0, S(34), Top0), "×", small, HeadText, Color.Empty, delegate { Hide(); });
         else
         {
@@ -614,7 +736,7 @@ class Overlay : QuietForm
             if (guide.Away) Button(g, new Rectangle(S(218), 0, S(76), Top0), "回到当前", small, HeadText, Color.Empty, delegate { guide.Move(0); Build(); });
             else MouseHint(g, small, HeadText, after, w - S(84), Top0);
         }
-        TextRenderer.DrawText(g, guide.State, small, new Rectangle(S(12), Top0, w - S(24), S(24)), guide.Late ? Warn : Faint, one);
+        Words(g, guide.State, small, new Rectangle(S(12), Top0, w - S(24), S(24)), guide.Late ? Warn : Faint, one);
         if (!notes.Folded)
         {
             string[] tabs = guide.Tabs;
@@ -625,6 +747,8 @@ class Overlay : QuietForm
                 Button(g, new Rectangle(i * tw, TabsAt, i == tabs.Length - 1 ? w - i * tw : tw, S(30)), tabs[i], text, Ink, i == tab && !styling ? Marked : Color.Empty,
                     delegate { Turn(false, n); notes.Set("tab", "" + n); });
             }
+            // The colour of the chosen tab fades with the background.
+            if (Style.Now.Apart && tabs.Length > 1 && !styling) { Rectangle under = new Rectangle(tab * tw + S(8), TabsEnd - S(3), tw - S(16), S(2)); Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Ink)) o.FillRectangle(b, under); }); }
             string toggle = BottomText, extra = styling ? null : guide.Extra;
             using (Pen p = new Pen(Line))
             {
@@ -637,7 +761,8 @@ class Overlay : QuietForm
                 using (GraphicsPath path = Rounded(new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28)), S(8))) using (Pen p = new Pen(box.Focused ? Ink : Faint)) g.DrawPath(p, path);
                 g.SmoothingMode = SmoothingMode.Default;
                 Rectangle field = TextField = new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28));
-                if (!box.Visible) TextRenderer.DrawText(g, guide.SearchHint(tab), text, new Rectangle(S(16), field.Y, field.Width - S(12), field.Height), Faint, one);
+                if (box.Visible) { if (TextRenderer.MeasureText(box.Text, text, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width < box.Width) Words(g, box.Text, text, box.Bounds, Ink, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); }
+                else Words(g, guide.SearchHint(tab), text, new Rectangle(S(16), field.Y, field.Width - S(12), field.Height), Faint, one);
                 buttons.Add(new KeyValuePair<Rectangle, Action>(field, delegate { StartTyping(); Invalidate(); }));
                 if (box.Text != "") Button(g, new Rectangle(w - S(38), TabsEnd + S(8), S(24), S(28)), "×", text, Faint, Color.Empty, delegate { box.Text = ""; });
             }
@@ -647,6 +772,7 @@ class Overlay : QuietForm
         }
         PaintTarget(g, buttons); PaintHint(g);
         using (Pen p = new Pen(Head)) g.DrawRectangle(p, 0, 0, w - 1, h - 1);
+        EndPaint();
     }
 
     void PaintRows(Graphics g)
@@ -661,18 +787,22 @@ class Overlay : QuietForm
             Row row = r;
             int left = TextLeft(r);
             if (r.Heading) { PaintHeading(g, r, y); continue; }
-            TextRenderer.DrawText(g, r.Text, text, new Rectangle(left, y + S(4), TextWidth(r), r.TextHeight), r.Done ? Faint : Ink, Wrap);
+            Words(g, r.Text, text, new Rectangle(left, y + S(4), TextWidth(r), r.TextHeight), r.Done && (r.Auto || r.Key != "") ? Faint : Ink, Wrap);
             if (r.Right != "") PaintRight(g, r, y, r.Late && r.Note == "" ? Warn : r.RightClick != null ? Ink : Faint);
-            if (r.Note != "") TextRenderer.DrawText(g, r.Note, small, new Rectangle(left, y + r.TextHeight + S(5), NoteWidth(r), r.Height), r.Late ? Warn : Faint, Wrap);
+            if (r.Note != "") Words(g, r.Note, small, new Rectangle(left, y + r.TextHeight + S(5), NoteWidth(r), r.Height), r.Late ? Warn : Faint, Wrap);
             if (r.Icon != null)
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(r.Icon, new Rectangle(S(12), y + S(3), S(26), S(26))); g.PixelOffsetMode = PixelOffsetMode.Default;
+                Solid(g, delegate(Graphics o)
+                {
+                    o.InterpolationMode = InterpolationMode.HighQualityBicubic; o.PixelOffsetMode = PixelOffsetMode.Half;
+                    o.DrawImage(row.Icon, new Rectangle(S(12), y + S(3), S(26), S(26))); o.PixelOffsetMode = PixelOffsetMode.Default;
+                });
+                ShadowToo();
             }
             if (r.Swatch.A != 0)
             {
                 Rectangle at = new Rectangle(w - S(54), y + S(5), S(38), S(16));
-                using (SolidBrush b = new SolidBrush(r.Swatch)) g.FillRectangle(b, at);
+                Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(row.Swatch)) o.FillRectangle(b, at); });
                 using (Pen p = new Pen(Faint)) g.DrawRectangle(p, at);
             }
             Rectangle all = new Rectangle(0, y, w - S(10), r.Height);
@@ -683,17 +813,20 @@ class Overlay : QuietForm
                 AddButton(new Rectangle(all.Right, y, w - S(10) - all.Right, r.Height), delegate { row.RightClick(); });
             }
             if (!HasTick(r)) continue;
-            PaintTick(g, new Rectangle(S(13), y + S(7), S(14), S(14)), r);
-            if (!r.Auto) AddButton(all, delegate { notes.Toggle(row.Key); Build(); });
+            Solid(g, delegate(Graphics o) { PaintTick(o, new Rectangle(S(13), y + S(7), S(14), S(14)), row); });
+            if (!r.Auto && r.Key != "") AddButton(all, delegate { notes.Toggle(row.Key); Build(); });
         }
         if (pinned != null)
         {
             using (SolidBrush b = new SolidBrush(Paper)) g.FillRectangle(b, 0, BodyTop, w, covered);
+            Covered(new Rectangle(0, BodyTop, w, covered));
             PaintHeading(g, pinned, BodyTop + up);
         }
         using (SolidBrush b = new SolidBrush(Paper)) { g.FillRectangle(b, 0, Top0, w, BodyTop - Top0); g.FillRectangle(b, 0, BodyBottom, w, ClientSize.Height - BodyBottom); }
+        Covered(new Rectangle(0, Top0, w, BodyTop - Top0)); Covered(new Rectangle(0, BodyBottom, w, ClientSize.Height - BodyBottom));
         if (contentHeight > view)
             using (SolidBrush b = new SolidBrush(Color.FromArgb(barDrag ? 200 : 110, Faint))) g.FillRectangle(b, w - S(8), BodyTop + BarAt(view), S(5), BarSize(view));
+        if (contentHeight > view) { Rectangle bar = new Rectangle(w - S(8), BodyTop + BarAt(view), S(5), BarSize(view)); if (Style.Now.Apart) Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Faint)) o.FillRectangle(b, bar); }); }
     }
     int BarSize(int view) { return Math.Max(S(24), (int)((long)view * view / contentHeight)); }
     int BarAt(int view) { return (int)((long)(view - BarSize(view)) * scroll / Math.Max(1, contentHeight - view)); }
@@ -701,12 +834,12 @@ class Overlay : QuietForm
     void PaintHeading(Graphics g, Row r, int y)
     {
         int w = ClientSize.Width;
-        TextRenderer.DrawText(g, r.Text, bold, new Point(TextLeft(r), y + S(4)), Ink, TextFormatFlags.NoPrefix);
+        Words(g, r.Text, bold, new Rectangle(TextLeft(r), y + S(4), w, r.TextHeight + S(4)), Ink, TextFormatFlags.NoPrefix);
         PaintRight(g, r, y, Faint);
         using (Pen p = new Pen(Line)) g.DrawLine(p, S(12), y + r.TextHeight + S(2), w - S(14), y + r.TextHeight + S(2));
-        if (r.Note != "") TextRenderer.DrawText(g, r.Note, small, new Rectangle(TextLeft(r), y + r.TextHeight + S(5), NoteWidth(r), r.Height), Faint, Wrap);
+        if (r.Note != "") Words(g, r.Note, small, new Rectangle(TextLeft(r), y + r.TextHeight + S(5), NoteWidth(r), r.Height), Faint, Wrap);
     }
-    void PaintRight(Graphics g, Row r, int y, Color c) { TextRenderer.DrawText(g, r.Right, small, new Rectangle(0, y + S(5), ClientSize.Width - S(16), S(20)), c, TextFormatFlags.Right | TextFormatFlags.NoPrefix); }
+    void PaintRight(Graphics g, Row r, int y, Color c) { Words(g, r.Right, small, new Rectangle(0, y + S(5), ClientSize.Width - S(16), S(20)), c, TextFormatFlags.Right | TextFormatFlags.NoPrefix); }
 
     // Automatic ticks are grey and cannot be changed.
     void PaintTick(Graphics g, Rectangle b, Row r)
