@@ -19,6 +19,9 @@ static class Native
     [DllImport("user32")] public static extern bool GetClientRect(IntPtr h, out RECT r);
     [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
+    public delegate bool EachWindow(IntPtr h, IntPtr p);
+    [DllImport("user32")] public static extern bool EnumWindows(EachWindow each, IntPtr p);
+    [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] public static extern bool SetProcessDPIAware();
     [DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
@@ -125,6 +128,24 @@ class Letters : Form
 // Never takes the focus from the game.
 class QuietForm : Form
 {
+    // For tests on a desktop nobody sees, where no window is ever in front: the stand-in game counts as being there.
+    public static bool Unseen;
+    protected static int FrontProcess(Process game) { if (Unseen) return game.Id; int id; Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out id); return id; }
+
+    // Windows puts a small input sign of its own on that desktop, as another window of the game; the game is the largest.
+    protected static IntPtr WindowOf(Process game)
+    {
+        if (!Unseen) return game.MainWindowHandle;
+        IntPtr best = IntPtr.Zero; int most = 0;
+        Native.EnumWindows(delegate(IntPtr h, IntPtr p)
+        {
+            int id; Native.RECT r; Native.GetWindowThreadProcessId(h, out id);
+            if (id == game.Id && Native.IsWindowVisible(h) && Native.GetClientRect(h, out r) && r.R * r.B > most) { best = h; most = r.R * r.B; }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
     protected static Color Paper { get { return Style.Now.Paper; } }
     protected static Color Ink { get { return Style.Now.Ink; } }
     protected static Color Faint { get { return Style.Now.Faint; } }
@@ -502,8 +523,8 @@ class Overlay : QuietForm
         {
             if (game.HasExited || (parent != null && parent.HasExited)) { Close(); return; }
             game.Refresh();
-            IntPtr w = game.MainWindowHandle;
-            int front; Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out front);
+            IntPtr w = WindowOf(game);
+            int front = FrontProcess(game);
             bool active = w != IntPtr.Zero && !Native.IsIconic(w) && (front == game.Id || (Visible && front == Process.GetCurrentProcess().Id));
             gameWindow = w;
             bool v = active && Native.GetAsyncKeyState(KeyShow) < 0;

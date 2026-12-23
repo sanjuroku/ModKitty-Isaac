@@ -23,7 +23,7 @@ Windows 10 / 11
 
 > Windows 弹出安全警告时，点「更多信息 → 仍要运行」。原因是没有数字签名，代码全部公开。
 
-双击猫咪打开 mod 列表，可以开关 mod、修改选项。
+双击猫咪打开 mod 列表，可以开关、导入和删除 mod，修改选项。
 
 <img src="images/list.png" width="640" alt="mod 列表">
 
@@ -65,7 +65,8 @@ Windows 10 / 11
 
 - 以撒助手会在游戏的 `mods` 文件夹里放两个小 mod：`modkitty-overlay` 和 `modkitty-commands`，用来读取数据和执行控制台指令。
 - 删除：先取消「开机自动启动」并退出，再删掉 ModKitty 文件夹和上面两个小 mod。
-- ModKitty 启动时联网检查新版本，更新前会先询问，可在 mod 列表里关闭。不收集数据。
+- mod 是会在电脑上运行的程序，只导入信任的来源。
+- ModKitty 启动时联网检查 ModKitty 和 mod 的新版本，更新前会先询问，可在 mod 列表里关闭。不收集数据。
 - 有问题请到 [Issues](../../issues) 反馈，附上日志（mod 列表 → 打开日志）。日志可能含有 Windows 用户名，发送前请检查。
 
 ## 编译

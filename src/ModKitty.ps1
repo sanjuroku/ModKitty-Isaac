@@ -9,6 +9,6 @@ param([switch]$Watch)   # only marks the process of the tray tool
 $ErrorActionPreference = 'Stop'
 $RootDir = Split-Path -Parent $PSScriptRoot
 
-foreach ($name in 'Core', 'Interface', 'Mods', 'ModList', 'Setup', 'Update', 'Tray') { . "$PSScriptRoot\$name.ps1" }
+foreach ($name in 'Core', 'Interface', 'Mods', 'ModList', 'Manage', 'Setup', 'Package', 'Update', 'Tray') { . "$PSScriptRoot\$name.ps1" }
 
 Start-Tray

@@ -77,11 +77,13 @@ class Host
         LoadStyle(args, notes);
         if (shot) return h.Shot(make);
 
-        using (Mutex m = new Mutex(false, "ModKitty-" + id))
+        string only = h.Option("process", "");   // the stand-in of a test
+        QuietForm.Unseen = only != "" && h.Number("unseen", 0) == 1;
+        using (Mutex m = new Mutex(false, "ModKitty-" + id + only))
         {
             // After an option change the old one may need a moment to end.
             try { if (!m.WaitOne(3000)) return AlreadyRunning; } catch (AbandonedMutexException) { }
-            Process game = null; string only = h.Option("process", "");   // the stand-in of a test
+            Process game = null;
             if (only != "") names = new[] { only };
             DateTime end = DateTime.UtcNow.AddSeconds(10);
             while (true)

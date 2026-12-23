@@ -1,11 +1,14 @@
 {
     "name": "以撒助手",
     "game": "以撒的结合：忏悔+",
-    "version": "1.11.0",
+    "version": "1.11.1",
     "description": "道具说明、结局路线的下一步、没解锁的成就、道具搜索。控制台（作弊）收在「工具」页里，默认收起。联机时改为看屏幕认道具，控制台停用。更新后要重启一次游戏。",
     "keys": "F9 显示或隐藏 · F10 放开鼠标 · 标题栏「样式」换外观",
     "process": "isaac-ng",
     "program": "IsaacGuide.exe",
+    "repository": "sanjuroku/ModKitty-Isaac",
+    "data": ["isaac-icons.bin"],
+    "leftover": "游戏的 mods 文件夹里还有 modkitty-overlay 和 modkitty-commands，要另外删除。",
     "options": [
         {
             "name": "wiki",

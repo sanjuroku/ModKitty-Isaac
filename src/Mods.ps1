@@ -1,6 +1,7 @@
 ﻿# Reads the mods and runs the enabled ones while their game is open.
 #
 # mods\<id>\mod.json: name, game, version, description, keys, process (game, without .exe), program, options, files
+# Also repository (where newer versions are, see Update.ps1), data (files in mod-data, besides <id>.*) and leftover (shown when it is removed).
 # "files" lists things beside the game's exe, for process names that other games use too.
 # The program gets "--<option> <value>" for each option and "--parent <process id>".
 # It should close itself when the game or the parent ends.
@@ -12,13 +13,14 @@ $Games = @{}   # mod id -> process id of its open game
 $Checked = @{} # process id -> whether it is the right game, for mods with "files"
 
 function Read-Mod([string]$Folder) {
-    $mod = @{ Id = Split-Path -Leaf $Folder; Folder = $Folder; Name = Split-Path -Leaf $Folder; Game = ''; Version = ''; Description = ''; Keys = ''; Options = @(); Files = @(); Valid = $false }
+    $mod = @{ Id = Split-Path -Leaf $Folder; Folder = $Folder; Name = Split-Path -Leaf $Folder; Game = ''; Version = ''; Description = ''; Keys = ''; Repository = ''; Leftover = ''; Options = @(); Files = @(); Data = @(); Valid = $false }
     try {
         $info = Get-Content -LiteralPath "$Folder\mod.json" -Raw -Encoding UTF8 | ConvertFrom-Json
         foreach ($name in 'name', 'game', 'process', 'program') { if (-not $info.$name) { throw "'$name' is missing" } }
-        foreach ($name in 'Name', 'Game', 'Version', 'Description', 'Keys', 'Process', 'Program') { $mod[$name] = [string]$info.$name }
+        foreach ($name in 'Name', 'Game', 'Version', 'Description', 'Keys', 'Process', 'Program', 'Repository', 'Leftover') { $mod[$name] = [string]$info.$name }
         $mod.Process = $mod.Process -replace '\.exe$'
         $mod.Files = @($info.files | Where-Object { $_ })
+        $mod.Data = @($info.data | Where-Object { $_ })
         $mod.Options = @($info.options | Where-Object { $_ })
         foreach ($option in $mod.Options) {
             if (-not $option.name -or $option.type -notin 'check', 'choice') { throw "option '$($option.name)' is not valid" }

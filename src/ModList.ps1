@@ -108,10 +108,11 @@ function Update-DetailWidth {
     $panel.PerformLayout()   # otherwise the scroll bar of the wider contents stays
 }
 
-function Update-ModList {
+function Update-ModList([string]$Select) {
     Update-Mods
     Update-Runs
-    if (Test-WindowOpen $script:ListWindow) { Update-ListRows }
+    if (Test-WindowOpen $script:ListWindow) { Update-ListRows $Select }
+    Update-ManageRows $Select
 }
 
 # The size at the screen scale of 100 %: the one the user chose, otherwise large enough for all mods.
@@ -137,6 +138,24 @@ function Save-ListSize {
     Save-Settings
 }
 
+# $Columns: name -> share of the width
+function New-ModGrid($Parent, $Columns) {
+    $grid = New-Control 'DataGridView' $Parent @{
+        Dock = 'Fill'; AllowUserToAddRows = $false; AllowUserToDeleteRows = $false; AllowUserToResizeRows = $false; RowHeadersVisible = $false
+        SelectionMode = 'FullRowSelect'; MultiSelect = $false; AutoSizeColumnsMode = 'Fill'; AutoSizeRowsMode = 'AllCells'
+        ColumnHeadersHeightSizeMode = 'AutoSize'; BackgroundColor = 'Window'; BorderStyle = 'FixedSingle'; CellBorderStyle = 'SingleHorizontal'; ReadOnly = $true
+    }
+    $grid.DefaultCellStyle.Padding = '2,4,2,4'
+    $grid.DefaultCellStyle.SelectionBackColor = $SelectionColor
+    $grid.DefaultCellStyle.SelectionForeColor = 'ControlText'
+    $grid.GridColor = $LineColor
+    foreach ($name in $Columns.Keys) {
+        $type = if ($name -eq 'Enabled') { 'DataGridViewCheckBoxColumn' } else { 'DataGridViewTextBoxColumn' }
+        $null = $grid.Columns.Add((New-Object "System.Windows.Forms.$type" -Property @{ Name = $name; HeaderText = $Strings["Column$name"]; FillWeight = $Columns[$name]; SortMode = 'NotSortable' }))
+    }
+    $grid
+}
+
 # Shows the given mod, or the one of an open game.
 function Show-ModList([string]$Select) {
     if (-not $Select) { $Select = (Get-SortedMods | Where-Object { $Games[$_.Id] } | Select-Object -First 1).Id }
@@ -156,20 +175,7 @@ function Show-ModList([string]$Select) {
     $null = $layout.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
     foreach ($row in @('Percent', 100), @('Absolute', $DetailHeight), @('Absolute', 13), @('AutoSize', 0)) { $null = $layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle($row[0], $row[1]))) }
 
-    $grid = $ListWindow.Grid = New-Control 'DataGridView' $layout @{
-        Dock = 'Fill'; AllowUserToAddRows = $false; AllowUserToDeleteRows = $false; AllowUserToResizeRows = $false; RowHeadersVisible = $false
-        SelectionMode = 'FullRowSelect'; MultiSelect = $false; AutoSizeColumnsMode = 'Fill'; AutoSizeRowsMode = 'AllCells'
-        ColumnHeadersHeightSizeMode = 'AutoSize'; BackgroundColor = 'Window'; BorderStyle = 'FixedSingle'; CellBorderStyle = 'SingleHorizontal'; ReadOnly = $true
-    }
-    $grid.DefaultCellStyle.Padding = '2,4,2,4'
-    $grid.DefaultCellStyle.SelectionBackColor = $SelectionColor
-    $grid.DefaultCellStyle.SelectionForeColor = 'ControlText'
-    $grid.GridColor = $LineColor
-    $columns = [ordered]@{ Enabled = 9; Game = 40; Name = 20; Status = 31 }
-    foreach ($name in $columns.Keys) {
-        $type = if ($name -eq 'Enabled') { 'DataGridViewCheckBoxColumn' } else { 'DataGridViewTextBoxColumn' }
-        $null = $grid.Columns.Add((New-Object "System.Windows.Forms.$type" -Property @{ Name = $name; HeaderText = $Strings["Column$name"]; FillWeight = $columns[$name]; SortMode = 'NotSortable' }))
-    }
+    $grid = $ListWindow.Grid = New-ModGrid $layout ([ordered]@{ Enabled = 9; Game = 40; Name = 20; Status = 31 })
     $grid.add_CellClick({ if ($_.ColumnIndex -eq 0 -and $_.RowIndex -ge 0) { Switch-ListRow $this.Rows[$_.RowIndex] } })
     $grid.add_KeyDown({ if ($_.KeyCode -eq 'Space' -and $this.SelectedRows.Count) { $_.Handled = $true; Switch-ListRow $this.SelectedRows[0] } })
     $grid.add_SelectionChanged({ Invoke-Logged { Update-ModDetails } 'Showing a mod' })
@@ -185,13 +191,14 @@ function Show-ModList([string]$Select) {
     $updates = New-CheckBox $bar $Strings.AutoUpdate (Test-UpdateCheck)
     $updates.Margin = '3,6,16,3'
     $updates.add_CheckedChanged({ Invoke-Logged { Set-UpdateCheck $this.Checked } 'Changing the update check' })
-    $folderButton = New-Button $bar $Strings.OpenModFolder
-    $folderButton.add_Click({ Invoke-Logged { Invoke-Item -LiteralPath $ModsDir } 'Opening the folder' })
+    $manageButton = New-Button $bar "$($Strings.ManageMods)..."
+    $manageButton.add_Click({ Invoke-Logged { Show-ManageWindow } 'Opening the management' })
     $refreshButton = New-Button $bar $Strings.Refresh
     $refreshButton.add_Click({ Invoke-Logged { Update-ModList } 'Refreshing the mods' })
     $logButton = New-Button $bar $Strings.OpenLog
     $logButton.add_Click({ Invoke-Logged { Invoke-Item -LiteralPath $LogFile } 'Opening the log' })
 
+    Enable-ModDrop $form
     Complete-Form $form
     $ListWindow.Scale = $layout.RowStyles[1].Height / $DetailHeight
     Update-ListRows $Select

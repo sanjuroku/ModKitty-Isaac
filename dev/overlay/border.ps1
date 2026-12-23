@@ -1,4 +1,5 @@
-﻿# Checks for every window test: dragging the border, and F10. Uses the "Check" of the test that loads it.
+﻿# Checks for every window test: dragging the border, and F10. Uses the "Check" and the "$Quiet" of the test that loads it.
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Border {
@@ -9,6 +10,7 @@ public static class Border {
   [DllImport("user32")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
   static void Post(IntPtr h, int m, int x, int y) { PostMessage(h, m, (IntPtr)(m == 0x202 ? 0 : 1), (IntPtr)(y << 16 | x)); }
   public static int[] Size(IntPtr h) { int[] r = new int[4]; GetWindowRect(h, r); return new[] { r[2] - r[0], r[3] - r[1] }; }
+  public static string Place(IntPtr h) { int[] r = new int[4]; GetWindowRect(h, r); return string.Join(",", Array.ConvertAll(r, delegate(int v) { return v.ToString(); })); }
   public static void Drag(IntPtr h, int x, int y, int x2, int y2) { Post(h, 0x201, x, y); Post(h, 0x200, x2, y2); Post(h, 0x202, x2, y2); }
   public static void DoubleClick(IntPtr h, int x, int y) { Post(h, 0x203, x, y); Post(h, 0x202, x, y); }
   public static void Wheel(IntPtr h, int delta) { PostMessage(h, 0x20A, (IntPtr)(delta << 16), IntPtr.Zero); }
@@ -33,10 +35,11 @@ function Test-Pages($Window, $U, [int]$Other, [string]$Folder) {
 }
 function Test-Border($Window, $Overlay, $Stand, [string]$Shot) {
     $old = [Border]::Size($Window); [Border]::Drag($Window, $old[0] - 2, $old[1] - 2, $old[0] + 98, $old[1] + 58); Start-Sleep -Milliseconds 400
-    $new = [Border]::Size($Window); Check 'border changes the size' ([Math]::Abs($new[0] - $old[0] - 100) -le 2 -and $new[1] -gt $old[1]) "$old -> $new"
+    $new = [Border]::Size($Window); Check 'border changes the size' ([Math]::Abs($new[0] - $old[0] - 100) -le 2 -and $new[1] -gt $old[1]) "$old -> $new, now at $([Border]::Place($Window)), screen $([Windows.Forms.Screen]::PrimaryScreen.Bounds)"
     if ($Shot) { Save-Window $Window $Shot }
     [Border]::DoubleClick($Window, $new[0] - 2, [int]($new[1] / 2)); Start-Sleep -Milliseconds 400
     Check 'double click restores the size' ("$([Border]::Size($Window))" -eq "$old") "$([Border]::Size($Window))"
+    if ($Quiet) { return }
     Send-F10 $Stand.Id; $ours = [Border]::Front() -eq $Overlay.Id
     if ($ours) { Send-F10 $Overlay.Id }
     Check 'F10 takes the focus and gives it back' ($ours -and [Border]::Front() -eq $Stand.Id) "taken: $ours"

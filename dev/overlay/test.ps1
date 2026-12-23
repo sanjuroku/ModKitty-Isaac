@@ -1,6 +1,6 @@
 ﻿# Tests the window of a guide mod with a stand-in game. A window opens for about 12 seconds and must stay in front.
 # Example: test.ps1 -Mod isaac-guide -Game 'G:\...\The Binding of Isaac Rebirth' -More '--data C:\temp\data' -SearchTab 3 -Tabs 4
-param([Parameter(Mandatory)][string]$Mod, [Parameter(Mandatory)][string]$Game, [string]$More = '', [int]$SearchTab = -1, [int]$Tabs = 1, [string]$Press = '', [string]$Hover = '', [string]$Work = (Join-Path $env:TEMP "ModKitty-$Mod"))
+param([Parameter(Mandatory)][string]$Mod, [Parameter(Mandatory)][string]$Game, [string]$More = '', [int]$SearchTab = -1, [int]$Tabs = 1, [string]$Press = '', [string]$Hover = '', [string]$Work = (Join-Path $env:TEMP "ModKitty-$Mod"), [switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "mods\$Mod"
 $info = Get-Content "$root\mod.json" -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -34,14 +34,15 @@ public static class V {
 }
 '@
 $null = [V]::SetProcessDPIAware()
-$standIn = 'ModKittyTestGame'   # a name of its own, so that a running ModKitty does not start the installed mod for it
-if (Get-Process $info.process -ErrorAction SilentlyContinue) { 'The game is running. Close it first.'; exit 1 }
+$standIn = if ($Quiet) { "ModKittyTest-$Mod" } else { 'ModKittyTestGame' }   # a name of its own, so that a running ModKitty does not start the installed mod for it
+if (-not $Quiet -and (Get-Process $info.process -ErrorAction SilentlyContinue)) { 'The game is running. Close it first.'; exit 1 }
 if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force }
 $null = New-Item -ItemType Directory "$Work\empty"
 Copy-Item "$PSScriptRoot\FakeGame.cs.txt" "$Work\FakeGame.cs"
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -target:winexe "-out:$Work\$standIn.exe" -r:System.Windows.Forms.dll -r:System.Drawing.dll "$Work\FakeGame.cs"
+function Test-Front { $Quiet -or [V]::Front() -eq $g.Id }   # nothing is in front on the unseen desktop
 function Wait-For([scriptblock]$Test, $Seconds = 8) { $end = (Get-Date).AddSeconds($Seconds); while (-not (& $Test) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }; [bool](& $Test) }
-function Start-Guide($Folder, $Extra) { $p = Start-Process "$root\$($info.program)" "--font `"Noto Serif SC`" --process $standIn --parent $PID --game `"$Folder`" --notes `"$Work\notes.txt`" $Extra" -PassThru; $null = $p.Handle; $p }
+function Start-Guide($Folder, $Extra) { $p = Start-Process "$root\$($info.program)" "--font `"Noto Serif SC`" --process $standIn --unseen $([int][bool]$Quiet) --parent $PID --game `"$Folder`" --notes `"$Work\notes.txt`" $Extra" -PassThru; $null = $p.Handle; $p }
 function Send-Key($Key) { if ([V]::Front() -ne $g.Id) { throw 'The test window lost the focus.' }; [V]::keybd_event($Key, 0, 0, 0); Start-Sleep -Milliseconds 130; [V]::keybd_event($Key, 0, 2, 0); Start-Sleep -Milliseconds 250 }
 . "$PSScriptRoot\border.ps1"
 function Save-Window($Window, $File) { [V]::Shot($Window, $File) }
@@ -49,7 +50,7 @@ $g = $o = $null
 try {
     $g = Start-Process "$Work\$standIn.exe" -WorkingDirectory $Work -PassThru; $null = $g.Handle
     # Windows only lets a program take the front right after a key press (Alt).
-    $front = Wait-For { $w = [V]::Of($g.Id); if ($w.Count -and [V]::Front() -ne $g.Id) { [V]::keybd_event(0x12, 0, 0, 0); $null = [V]::SetForegroundWindow($w[0]); [V]::keybd_event(0x12, 0, 2, 0); Start-Sleep -Milliseconds 300 }; [V]::Front() -eq $g.Id }
+    $front = if ($Quiet) { Wait-For { [V]::Of($g.Id).Count } } else { Wait-For { $w = [V]::Of($g.Id); if ($w.Count -and [V]::Front() -ne $g.Id) { [V]::keybd_event(0x12, 0, 0, 0); $null = [V]::SetForegroundWindow($w[0]); [V]::keybd_event(0x12, 0, 2, 0); Start-Sleep -Milliseconds 300 }; [V]::Front() -eq $g.Id } }
     if (-not $front) { throw 'The test window could not be brought to the front. Run the test again.' }
     $bad = Start-Guide "$Work\empty" ''; $null = $bad.WaitForExit(5000); Check 'unknown version' ($bad.HasExited -and $bad.ExitCode -eq 2) $bad.ExitCode
     if (-not $bad.HasExited) { $bad.Kill() }
@@ -57,19 +58,20 @@ try {
     if (-not (Wait-For { [V]::Of($o.Id).Count -eq 1 })) { throw "no window, exit code $($o.ExitCode), test window in front: $([V]::Front() -eq $g.Id)" }
     'PASS window appears'
     $h = [V]::Of($o.Id)[0]; Start-Sleep -Milliseconds 1500
-    Check 'game keeps the focus' ([V]::Front() -eq $g.Id)
+    Check 'game keeps the focus' (Test-Front)
     $r = New-Object int[] 4; $null = [V]::GetWindowRect($h, $r); $u = ($r[2] - $r[0]) / 390
     for ($i = $Tabs - 1; $i -ge 0; $i--) {
         if ($Tabs -gt 1) { [V]::Click($h, [int](390 * $u * ($i + 0.5) / $Tabs), [int](78 * $u)); Start-Sleep -Milliseconds 350 }
-        [V]::Shot($h, "$Work\tab$i.png")
+        # A busy computer can be slower: up to three seconds until the page has changed.
+        $end = (Get-Date).AddSeconds(3); do { [V]::Shot($h, "$Work\tab$i.png"); $hash = (Get-FileHash "$Work\tab$i.png").Hash; $same = $hash -eq $last; if ($same) { Start-Sleep -Milliseconds 150 } } while ($same -and (Get-Date) -lt $end); $last = $hash
     }
-    if ($Hover) {   # a question mark on the first page, in points of the unscaled window
+    if ($Hover -and -not $Quiet) {   # a question mark on the first page, in points of the unscaled window
         $x, $y = $Hover.Split(','); $old = New-Object int[] 2; $null = [V]::GetCursorPos($old); $null = [V]::GetWindowRect($h, $r)
         $null = [V]::SetCursorPos([int]($r[0] + [int]$x * $u), [int]($r[1] + [int]$y * $u)); Start-Sleep -Milliseconds 500; [V]::Shot($h, "$Work\hover.png"); $null = [V]::SetCursorPos($old[0], $old[1]); Start-Sleep -Milliseconds 500; [V]::Shot($h, "$Work\left.png")
         function Same($A, $B) { (Get-FileHash $A).Hash -eq (Get-FileHash $B).Hash }
         Check 'question mark shows its text' (-not (Same "$Work\hover.png" "$Work\left.png"))
     }
-    Check 'clicks leave the focus alone' ([V]::Front() -eq $g.Id)
+    Check 'clicks leave the focus alone' (Test-Front)
     if ($Tabs -gt 1) { Check 'pages differ' (@(0..($Tabs - 1) | ForEach-Object { (Get-FileHash "$Work\tab$_.png").Hash } | Sort-Object -Unique).Count -eq $Tabs) }
     if ($Tabs -gt 1) { Test-Pages $h $u 370 $Work }
     # -Press 'x,y,name,value;...': buttons on the first page that must set these values in the notes
@@ -77,7 +79,7 @@ try {
         $x, $y, $name, $value = $one -split ','; [V]::Click($h, [int]([int]$x * $u), [int]([int]$y * $u)); Start-Sleep -Milliseconds 500
         Check "button sets $name to $value" ((Get-Content "$Work\notes.txt" -Encoding UTF8) -contains "set`t$name`t$value") 'not in the notes'
     }
-    if ($SearchTab -ge 0) {
+    if ($SearchTab -ge 0 -and -not $Quiet) {
         [V]::Click($h, [int](390 * $u * ($SearchTab + 0.5) / $Tabs), [int](78 * $u)); Start-Sleep -Milliseconds 350; [V]::Shot($h, "$Work\search0.png")
         # A posted click may not take the front, unlike a real one, so F10 does.
         Send-F10 $g.Id; [V]::Click($h, [int](80 * $u), [int](116 * $u)); Start-Sleep -Milliseconds 500
@@ -95,17 +97,19 @@ try {
     Check 'style changes' ($style -match 'colours=23252B' -and $style -match 'opacity=80') $style
     Check 'text has its own window' ([V]::All($o.Id).Count -eq 2) ([V]::All($o.Id).Count)
     [V]::Click($h, [int](332 * $u), [int](19 * $u)); Start-Sleep -Milliseconds 300
-    Check 'style leaves the focus alone' ([V]::Front() -eq $g.Id -and [V]::Of($o.Id).Count -eq 1)
+    Check 'style leaves the focus alone' ((Test-Front) -and [V]::Of($o.Id).Count -eq 1)
     Test-Border $h $o $g "$Work\wide.png"
     Check 'size is kept' ((Get-Content "$Work\notes.txt") -match '^size\t390\t560') 'no size in notes'
+    if (-not $Quiet) {
     $null = New-Item "$Work\lock"; Start-Sleep -Milliseconds 200; $locked = [V]::Locked()
     Send-F10 $g.Id; Check 'F10 frees the mouse' ($locked -and -not [V]::Locked()) "locked before: $locked, after: $([V]::Locked())"
     Send-F10 $o.Id; Check 'and the game takes it again' ([V]::Locked())
     Remove-Item "$Work\lock"
     Send-Key 0x78; Check 'F9 hides' ([V]::All($o.Id).Count -eq 0)
     Send-Key 0x78; Check 'F9 shows' ([V]::Of($o.Id).Count -eq 1 -and [V]::All($o.Id).Count -eq 2)
+    }
     $second = Start-Guide $Game $More; $null = $second.WaitForExit(6000); Check 'second copy' ($second.HasExited -and $second.ExitCode -eq 3) $second.ExitCode
-    $null = $g.CloseMainWindow(); Check 'ends with the game' ($o.WaitForExit(5000) -and $o.ExitCode -eq 0) $o.ExitCode
+    foreach ($w in [V]::All($g.Id)) { $null = [V]::PostMessage($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Check 'ends with the game' ($o.WaitForExit(5000) -and $o.ExitCode -eq 0) $o.ExitCode
 } catch { $script:Fails++; "FAIL $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }
 finally { foreach ($p in $o, $g) { if ($p -and -not $p.HasExited) { $p.Kill() } } }
 "$script:Fails failed. Pictures: $Work"
