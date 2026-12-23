@@ -74,11 +74,11 @@ class Commands
     }
 
     // "ready": the game runs the new small mod and a run is going on; else the reason why nothing can be clicked.
-    public void Build(Page p, string problem, string search, ItemTexts texts)
+    public void Build(Page p, string problem, string search, ItemTexts texts, Func<string, string> rank)
     {
         bool ready = problem == "";
         if (!ready) p.Add(problem); else { string s = Status(); if (s != "") p.Add(s); }
-        if (search != "") { Typed(p, search, ready, texts); return; }
+        if (search != "") { Typed(p, search, ready, texts, rank); return; }
         p.Choose(Parts, part, delegate(int i) { part = i; asked = -1; });
         if (part == 0) Groups(p, Common, "", ready);
         else if (part == 1) Groups(p, Drops, "spawn ", ready);
@@ -116,7 +116,7 @@ class Commands
         p.Heading(at, "进入挑战", "");
     }
 
-    void Typed(Page p, string search, bool ready, ItemTexts texts)
+    void Typed(Page p, string search, bool ready, ItemTexts texts, Func<string, string> rank)
     {
         Row run = p.Add("执行这条指令", search); if (ready) run.Click = delegate { Send(search); };
         int n = 0, at = p.Rows.Count;
@@ -126,7 +126,7 @@ class Commands
             if (t.Value[0].IndexOf(search, StringComparison.CurrentCultureIgnoreCase) < 0 && !texts.IsEnglish(t.Key, search) && key != search && id != search) continue;
             if (++n > 20) break;
             string give = "g " + key, place = key[0] == 'c' ? "spawn 5.100." + id : key[0] == 't' ? "spawn 5.350." + id : key[0] == 'k' ? "spawn 5.300." + id : null, take = key[0] == 'c' || key[0] == 't' ? "r " + key : null;
-            p.Add(t.Value[0], "", (key[0] == 'c' ? "道具 " : key[0] == 't' ? "饰品 " : key[0] == 'k' ? "卡牌 " : "胶囊 ") + id);
+            p.Add(t.Value[0], "", (key[0] == 'c' ? "道具 " : key[0] == 't' ? "饰品 " : key[0] == 'k' ? "卡牌 " : "胶囊 ") + id + (rank(key) == "" ? "" : " · " + rank(key)));
             List<string> names = new List<string>(), what = new List<string>(); names.Add("给我"); what.Add(give);
             if (place != null) { names.Add("放在房间里"); what.Add(place); } if (take != null) { names.Add("拿走"); what.Add(take); }
             p.Choose(names.ToArray(), -1, delegate(int i) { if (ready) Send(what[i]); }).Stay = true;

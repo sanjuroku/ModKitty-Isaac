@@ -143,7 +143,7 @@ class IsaacGuide : Guide
     void Cheats(Page p)
     {
         p.Add("控制台（作弊）", "", "收起").Click = delegate { console = false; };
-        commands.Build(p, restart || (run != null && !run.ContainsKey("reads")) ? "游戏里的小 mod 更新了，重启一次游戏后才能点" : run == null ? "开始一局游戏后才能点" : "", Search, texts);
+        commands.Build(p, restart || (run != null && !run.ContainsKey("reads")) ? "游戏里的小 mod 更新了，重启一次游戏后才能点" : run == null ? "开始一局游戏后才能点" : "", Search, texts, Rank);
     }
     void Folded(Page p)
     {
@@ -190,8 +190,10 @@ class IsaacGuide : Guide
     // At the right of the name, after the price or the number of them.
     string Rank(string key)
     {
-        int n = int.Parse(key.Substring(1)), charge; if (key[0] != 'c') return "";
-        return Join(n > 0 && n <= quality.Length ? "品质 " + quality.Substring(n - 1, 1) : "", charges.TryGetValue(n, out charge) && charge > 0 ? "充能 " + charge : "");
+        if (key == "" || key[0] != 'c') return ""; int n = int.Parse(key.Substring(1)), charge;
+        // What the running game says comes first, because other mods can change it.
+        string rank = n > 0 && n <= quality.Length ? quality.Substring(n - 1, 1) : icons.Quality(n) >= 0 ? "" + icons.Quality(n) : ""; if (quality == "") charge = icons.Charge(n); else charges.TryGetValue(n, out charge);
+        return Join(rank != "" ? "品质 " + rank : "", charge > 0 ? "充能 " + charge : "");
     }
     string Details(string key, bool how, string live)
     {
@@ -398,7 +400,7 @@ class IsaacGuide : Guide
             if (a != null)
             {
                 bool have = unlocked != null && unlocked.Has(a.Id);
-                p.Tick(a.Prize, Need(a), have);
+                p.Tick(a.Prize, Need(a), have).Right = Rank(a.Key);
                 p.Heading(at, Achievements.Person(who) + "的奖励", have ? "已解锁" : "");
             }
             return;
@@ -463,7 +465,7 @@ class IsaacGuide : Guide
             bool have = unlocked.Has(a.Id); all++; if (have) done++;
             if (have && !Notes.All) continue;
             string prize = a.Prize, id = "prize" + a.Id; bool open = opened == id;
-            string note = prize; if (open) foreach (KeyValuePair<string, string[]> t in texts.All) if (t.Value[0] == prize) { note += "\n" + Details(t.Key, false, ""); break; }
+            string note = Join(prize, Rank(a.Key)); if (open) foreach (KeyValuePair<string, string[]> t in texts.All) if (t.Value[0] == prize) { note += "\n" + Details(t.Key, false, ""); break; }
             Row r = p.Tick(Need(a), note, have); r.Click = delegate { opened = open ? "" : id; };
             if (open) p.Choose(new[] { "打开网页", "收起" }, -1, delegate(int i) { if (i == 0) Wiki(prize); else opened = ""; }).Stay = true;
         }

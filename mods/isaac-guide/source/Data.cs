@@ -199,7 +199,7 @@ class ItemTexts
 class Achievement
 {
     public int Id, Who = -1;        // Who: character 0-33, tainted ones from 17
-    public string Prize, What;      // What: a goal for a character, otherwise the condition
+    public string Prize, What, Key = "";      // Key: the item, if the prize is one. What: a goal for a character, otherwise the condition
 }
 
 class Achievements
@@ -228,7 +228,7 @@ class Achievements
             if (line.Length == 0 || line[0] == ';') continue;
             string[] p = line.Split('|');
             Achievement a = new Achievement(); a.Id = int.Parse(p[0]); a.What = p[3]; if (p[2] != "") a.Who = int.Parse(p[2]);
-            a.Prize = p[1][0] == '=' ? texts.Name(p[1].Substring(1), p[1].Substring(1)) : p[1];
+            if (p[1][0] == '=') a.Key = p[1].Substring(1); a.Prize = p[1][0] == '=' ? texts.Name(p[1].Substring(1), p[1].Substring(1)) : p[1];
             All.Add(a);
         }
     }

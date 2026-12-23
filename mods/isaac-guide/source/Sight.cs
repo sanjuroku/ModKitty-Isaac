@@ -22,7 +22,7 @@ class Sight
     {
         foreach (KeyValuePair<string, byte[]> k in all)
         {
-            Add(k.Key, k.Value); if (k.Key[0] != '-' || k.Key.StartsWith("-card") || k.Key.StartsWith("-rune")) continue;
+            if (k.Key[0] == '!') continue; Add(k.Key, k.Value); if (k.Key[0] != '-' || k.Key.StartsWith("-card") || k.Key.StartsWith("-rune")) continue;
             // Items can take the colour out of tears.
             byte[] grey = (byte[])k.Value.Clone(); for (int i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = (byte)((grey[i] + grey[i + 1] * 2 + grey[i + 2]) / 4); Add(k.Key, grey);
         }

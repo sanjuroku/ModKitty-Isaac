@@ -24,8 +24,8 @@ class Icons
     string Pack(string name) { return Path.Combine(game, @"resources\packed", name); }
     string Tool { get { return Path.Combine(game, @"tools\ResourceExtractor\ResourceExtractor.exe"); } }
     bool Old { get { return !File.Exists(file) || (File.Exists(Pack("afterbirthp.a")) && File.GetLastWriteTimeUtc(file) < File.GetLastWriteTimeUtc(Pack("afterbirthp.a"))) || !HasCards(); } }
-    // A file made before 1.8.0 has no cards, one made before 1.11.2 has no shots and backs of cards.
-    bool HasCards() { try { return All().ContainsKey("k81") && All().ContainsKey("-rune 0 3"); } catch (IOException) { return false; } catch (InvalidDataException) { return false; } }
+    // A file made before 1.8.0 has no cards, one made before 1.11.2 has no shots and backs of cards, one made before 1.12.0 no numbers.
+    bool HasCards() { try { return All().ContainsKey("k81") && All().ContainsKey(Numbers); } catch (IOException) { return false; } catch (InvalidDataException) { return false; } }
     public bool CanMake { get { return File.Exists(Tool) && File.Exists(Pack("graphics.a")); } }
     public bool Ready { get { return File.Exists(file); } }
 
@@ -37,7 +37,7 @@ class Icons
     {
         if (making == null || !making.IsCompleted) return false;
         if (making.IsFaulted) Host.Log("taking the icons from the game failed: " + making.Exception.GetBaseException().Message);
-        making = null; images.Clear(); return true;
+        making = null; numbers = null; images.Clear(); return true;
     }
 
     // Each icon is 32 x 32 pixels: blue, green, red, opacity.
@@ -50,6 +50,27 @@ class Icons
             for (int n = r.ReadInt32(); n > 0; n--) { string key = r.ReadString(); d[key] = r.ReadBytes(Side * Side * 4); }
         return all = d;
     }
+
+    // The quality and the charges of each item, from the game's own lists, kept beside the icons: two bytes for each number, the quality plus one.
+    const string Numbers = "!numbers"; byte[] numbers;
+    static readonly string[] Lists = { "resources/items_metadata.xml", "resources/items.xml" };
+    public int Quality(int item) { return Number(item * 2) - 1; }
+    public int Charge(int item) { return Number(item * 2 + 1); }
+    int Number(int at)
+    {
+        if (numbers == null) { if (Busy || !Ready || !All().TryGetValue(Numbers, out numbers)) return 0; }
+        return at >= 0 && at < numbers.Length ? numbers[at] : 0;
+    }
+    static void Count(string text, byte[] to)
+    {
+        foreach (Match m in Regex.Matches(text, @"<(item|active)\s[^>]*>"))
+        {
+            int id = Value(m.Value, "id"), n = Value(m.Value, m.Groups[1].Value == "item" ? "quality" : "maxcharges"); if (id <= 0 || id * 2 + 1 >= to.Length || n < 0) continue;
+            // Only charges that are counted in rooms, like the small mod in the game does.
+            if (m.Groups[1].Value == "item") to[id * 2] = (byte)(n + 1); else if (n < 100 && !Regex.IsMatch(m.Value, "chargetype=\"(?!normal)")) to[id * 2 + 1] = (byte)n;
+        }
+    }
+    static int Value(string text, string name) { Match m = Regex.Match(text, @"\s" + name + @"=""(\d{1,6})"""); return m.Success ? int.Parse(m.Groups[1].Value) : -1; }
 
     // Cards, runes and soul stones by their number (k); pills by their colour (q), or just some pill (p).
     readonly Dictionary<string, List<Rectangle>> places = new Dictionary<string, List<Rectangle>>(); Bitmap sheet;
@@ -101,7 +122,7 @@ class Icons
     {
         if (!Old || !CanMake) return;
         SortedDictionary<string, byte[]> found = new SortedDictionary<string, byte[]>(StringComparer.Ordinal); List<string> names = new List<string>();
-        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt"))) if (Key(line) != null || Sheet(line) != null || Shots(line) != null) names.Add(line.Trim());
+        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt"))) if (Key(line) != null || Sheet(line) != null || Shots(line) != null || Array.IndexOf(Lists, line.Trim()) >= 0) names.Add(line.Trim());
         WithTool(names, found);
         if (found.Count < 500) throw new InvalidDataException("only " + found.Count + " icons found in the game");
         using (MemoryStream m = new MemoryStream())
@@ -152,7 +173,8 @@ class Icons
             Run("cmd.exe", "/c mklink /J \"" + link + "\" \"" + Path.Combine(game, "resources") + "\"", work, 10000);
             if (!Directory.Exists(link)) throw new IOException("no link to the game's packs");
             Run(Path.Combine(work, "ResourceExtractor.exe"), ". out", work, 120000);
-            foreach (string n in names) { string f = Path.Combine(work, "out", n.Replace('/', '\\')); if (File.Exists(f)) using (FileStream picture = File.OpenRead(f)) Add(n, picture, to); }
+            byte[] count = to[Numbers] = new byte[Side * Side * 4];
+            foreach (string n in names) { string f = Path.Combine(work, "out", n.Replace('/', '\\')); if (!File.Exists(f)) continue; if (Array.IndexOf(Lists, n) >= 0) Count(File.ReadAllText(f), count); else using (FileStream picture = File.OpenRead(f)) Add(n, picture, to); }
         }
         finally
         {
