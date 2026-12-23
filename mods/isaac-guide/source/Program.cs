@@ -71,7 +71,7 @@ class IsaacGuide : Guide
         get
         {
             if (restart && !modsOff) return "请重启一次游戏，才能显示身上的道具";
-            if (run == null) return (modsOff ? watch.Ready && Screen ? "游戏里的 mod 关着，看屏幕认道具" : "游戏里的 mod 关着，没有实时数据" : "没有进行中的游戏") + (unlocked == null ? "" : " · 成就 " + unlocked.Count + "/" + achievements.All.Count);
+            if (run == null) return (modsOff ? watch.Ready && Screen ? "mod 已关 · 看屏幕认道具" : "mod 已关 · 没有实时数据" : "没有进行中的游戏") + (unlocked == null ? "" : " · 成就 " + unlocked.Count + "/" + achievements.All.Count);
             int who = Achievements.FromGame(Int("char"));
             return Join(who < 0 ? "" : Achievements.Person(who), Convert.ToString(run["floor"]), Int("minutes") + " 分钟");
         }
@@ -147,7 +147,7 @@ class IsaacGuide : Guide
     }
     void Folded(Page p)
     {
-        Row r = p.Add("控制台（作弊）", modsOff ? "联机时不能用" : "会大幅影响游戏体验", modsOff ? "" : "展开"); if (!modsOff) r.Click = delegate { console = true; };
+        Row r = p.Add("控制台（作弊）", modsOff ? "关了 mod 不能用" : "会大幅影响游戏体验", modsOff ? "" : "展开"); if (!modsOff) r.Click = delegate { console = true; };
     }
 
     // On every page, until it is there or put off.
@@ -238,14 +238,14 @@ class IsaacGuide : Guide
         {
             Recognised(p);
             if (icons.Busy) p.Add("正在从游戏里取道具图标，只有第一次要等十秒左右"); else if (!watch.Ready) p.Add("现在不能看屏幕认道具", "缺少图标资料，或读取画面时出错\n详情见 ModKitty 的日志");
-            else if (Confirmed.Count == 0) p.Add("眼前没有认出道具", "进房间后等两秒\n浮窗不要挡住道具\n塔罗牌、普通卡牌、符文和胶囊认不出\n认不出时可在「工具」页输入名字" + (modsOff ? "\n联机时读不到身上的道具" : ""));
+            else if (Confirmed.Count == 0) p.Add("眼前没有认出道具", "进房间后等两秒\n浮窗不要挡住道具\n塔罗牌、普通卡牌、符文和胶囊认不出\n认不出时可在「工具」页输入名字" + (modsOff ? "\n关了 mod 读不到身上的道具" : ""));
             p.Heading(at, "看屏幕认到的", "从左到右");
             if (modsOff) return;
         }
         if (!Live && !modsOff) { p.Add("实时读取道具关着", "点上面的按钮打开后，会显示房间里和身上的道具。"); return; }
         if (modsOff)
         {
-            p.Add("游戏里的 mod 关着，读不到身上和房间里的道具", "联机时游戏要求关掉 mod\n可打开「看屏幕认道具」，或在「工具」页输入名字\n「路线」不会自动打勾，「成就」照常\n单机时在 MODS 菜单打开 ModKitty Overlay 即可恢复", "");
+            p.Add("mod 已关，读不到身上和房间里的道具", "可打开「看屏幕认道具」，或在「工具」页输入名字\n「路线」不会自动打勾，「成就」照常\n在 MODS 菜单打开 ModKitty Overlay 即可恢复，联机时不能开", "");
             return;
         }
         if (run == null)

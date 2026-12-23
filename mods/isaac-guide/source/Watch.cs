@@ -17,7 +17,7 @@ class Watch
 
     readonly Process game; readonly Icons icons; readonly string picture, mods; bool modsOff;
     Sight sight; Task<List<Seen>> work; DateTime next; string shown = ""; int empty; bool failed, again; List<Seen> before = new List<Seen>();
-    class Place { public int X, Y; public int[] Light; public DateTime Time, Moved; }
+    class Place { public List<Seen> Spots = new List<Seen>(); public Seen Last; public int New; public int[] Light; public DateTime Time, Moved; }
     readonly Dictionary<string, Place> places = new Dictionary<string, Place>();
     public List<Seen> Items = new List<Seen>();
     public bool Ready { get { return !failed && (icons.Ready || icons.Busy); } }
@@ -82,10 +82,14 @@ class Watch
         List<Seen> r = new List<Seen>();
         foreach (Seen x in l)
         {
-            Place p; bool one = l.FindAll(delegate(Seen y) { return y.Key == x.Key; }).Count == 1; if (!one) { r.Add(x); continue; }
-            if (!places.TryGetValue(x.Key, out p)) places[x.Key] = p = new Place();
-            else if ((Math.Abs(p.X - x.X) > 6 || Math.Abs(p.Y - x.Y) > 6) && now - p.Time < TimeSpan.FromSeconds(30) && Sight.Still(p.Light, light, width)) p.Moved = now;
-            p.X = x.X; p.Y = x.Y; p.Light = light; p.Time = now; if (now - p.Moved > TimeSpan.FromMinutes(3)) r.Add(x);
+            Place p; if (!places.TryGetValue(x.Key, out p)) places[x.Key] = p = new Place();
+            if (now - p.Time > TimeSpan.FromSeconds(30) || (p.Time != now && !Sight.Still(p.Light, light, width))) { p.Spots.Clear(); p.Last = null; p.New = 0; }
+            // The game's own description shows the icon a second time, and the player often covers the item then. An item is found again
+            // where it was before; what follows a player is at a new place each time.
+            Seen spot = p.Spots.Find(delegate(Seen y) { return Math.Abs(y.X - x.X) <= 6 && Math.Abs(y.Y - x.Y) <= 6; }); bool one = l.FindAll(delegate(Seen y) { return y.Key == x.Key; }).Count == 1;
+            if (spot != null) { if (spot != p.Last) { p.New = 0; p.Moved = DateTime.MinValue; } }
+            else { if (p.Last != null && one && ++p.New >= 2) p.Moved = now; p.Spots.Add(spot = x); if (p.Spots.Count > 6) p.Spots.RemoveAt(0); }
+            p.Last = spot; p.Light = light; p.Time = now; if (!one || now - p.Moved > TimeSpan.FromMinutes(3)) r.Add(x);
         }
         return r;
     }
@@ -93,6 +97,8 @@ class Watch
     bool Set(List<Seen> l)
     {
         empty = 0; l.Sort(delegate(Seen a, Seen b) { return a.X - b.X; });
+        // Each item once, however often its icon is on the screen: the text would be the same.
+        HashSet<string> once = new HashSet<string>(); l = l.FindAll(delegate(Seen x) { return once.Add(x.Key); });
         string s = ""; foreach (Seen x in l) s += x.Key + " "; Items = l; if (s == shown) return false; shown = s; return true;
     }
 }
