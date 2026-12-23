@@ -13,14 +13,19 @@ class Seen { public string Key; public double Match; public int X, Y; }
 class Sight
 {
     const int Side = 32, Pairs = 10;
-    class Icon { public string Key; public int[] X, Y, V, Bright, Dark, Need; public double Size; public double[] Mean; public int[] In, Out; }
-    readonly List<Icon> icons = new List<Icon>();
+    class Icon { public string Key; public int[] X, Y, V, Bright, Dark, Need; public double Size; public double[] Mean; public int[] In, Out; public int MidX, MidY; }
+    readonly List<Icon> icons = new List<Icon>(), shots = new List<Icon>();   // shots: tears, bullets, backs of cards and common runes, only to tell them from items
     public int Count { get { return icons.Count; } }
 
     // "mods" is the folder of the game's mods, some of which draw items in another way; "" while they are turned off.
     public Sight(Dictionary<string, byte[]> all, string mods)
     {
-        foreach (KeyValuePair<string, byte[]> k in all) Add(k.Key, k.Value);
+        foreach (KeyValuePair<string, byte[]> k in all)
+        {
+            Add(k.Key, k.Value); if (k.Key[0] != '-' || k.Key.StartsWith("-card") || k.Key.StartsWith("-rune")) continue;
+            // Items can take the colour out of tears.
+            byte[] grey = (byte[])k.Value.Clone(); for (int i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = (byte)((grey[i] + grey[i + 1] * 2 + grey[i + 2]) / 4); Add(k.Key, grey);
+        }
         if (mods != "") foreach (string mod in Directory.GetDirectories(mods)) if (!File.Exists(Path.Combine(mod, "disable.it"))) AddMod(mod);
     }
 
@@ -69,6 +74,9 @@ class Sight
         Icon a = new Icon(); a.Key = key; a.X = x.ToArray(); a.Y = y.ToArray(); a.V = v.ToArray();
         a.Mean = new double[3]; for (int i = 0; i < a.V.Length; i++) a.Mean[i % 3] += a.V[i] * 3.0 / a.V.Length;
         for (int i = 0; i < a.V.Length; i++) a.Size += Math.Pow(a.V[i] - a.Mean[i % 3], 2); a.Size = Math.Sqrt(a.Size);
+        int left = Side, right = 0, top = Side, bottom = 0; for (int i = 0; i < a.X.Length; i++) { left = Math.Min(left, a.X[i]); right = Math.Max(right, a.X[i]); top = Math.Min(top, a.Y[i]); bottom = Math.Max(bottom, a.Y[i]); }
+        a.MidX = (left + right) / 2; a.MidY = (top + bottom) / 2;
+        if (key[0] == '-') { shots.Add(a); return; }
         Outline(a, b);
         // Pairs of a bright and a dark point: most places fail one of the first pairs.
         light.Sort(delegate(KeyValuePair<int, int> p, KeyValuePair<int, int> q) { return p.Key.CompareTo(q.Key); });
@@ -176,13 +184,35 @@ class Sight
                 pic.Shrink(near, W, W, sx, sy, (s.X + dx / step - (Wide[k] - 1) * Side / 2) * scale, (s.Y + dy / step - (High[k] - 1) * Side / 2) * scale, false);
                 double m = Alike(a, there, near, 0); if (m > s.Match && (a.In == null || Outlined(a, near))) s.Match = m;
             }
-            lock (all) foreach (Seen s in mine) if (s.Match >= (a.X.Length < 150 ? least + 0.03 : least)) all.Add(s);   // little pictures are easily found by chance
+            foreach (Seen s in mine) if (s.Match >= (a.X.Length < 150 ? least + 0.03 : least) && !Shot(pic, scale, a, s)) lock (all) all.Add(s);   // little pictures are easily found by chance
         });
         // The best one of each place.
         all.Sort(delegate(Seen p, Seen q) { return q.Match.CompareTo(p.Match); }); List<Seen> r = new List<Seen>();
         foreach (Seen s in all) if (!r.Exists(delegate(Seen t) { return Near(t, s.X, s.Y, 20); })) r.Add(s);
         return r;
     }
+    // Whether a tear, a bullet, the back of a card or a common rune looks more like what was found at this place than the item does. They come in many sizes.
+    bool Shot(Picture pic, double scale, Icon a, Seen s)
+    {
+        if (shots.Count == 0 || a.X.Length > 500) return false;
+        const int W = Side + 2; byte[] near = new byte[W * W * 3];
+        foreach (Icon t in shots)
+        {
+            if (t.X.Length * 2 < a.X.Length || t.X.Length > a.X.Length * 2) continue; int[] at = Places(t, W);
+            pic.Shrink(near, W, W, scale, scale, (s.X + a.MidX - t.MidX) * scale, (s.Y + a.MidY - t.MidY) * scale, false); if (Alike(t, at, near, 0) < 0.75) continue;
+            // Half points first, then quarters around the best place.
+            double most = 0, mx = 0, my = 0, ms = 1;
+            foreach (double size in Sizes) for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) { double m = ShotAt(pic, scale, a, s, t, at, near, size, dx / 2.0, dy / 2.0); if (m > most) { most = m; mx = dx / 2.0; my = dy / 2.0; ms = size; } }
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) most = Math.Max(most, ShotAt(pic, scale, a, s, t, at, near, ms, mx + dx / 4.0, my + dy / 4.0));
+            if (most >= s.Match) return true;
+        }
+        return false;
+    }
+    static double ShotAt(Picture pic, double scale, Icon a, Seen s, Icon t, int[] at, byte[] near, double size, double dx, double dy)
+    {
+        pic.Shrink(near, Side + 2, Side + 2, scale * size, scale * size, (s.X + a.MidX + dx - t.MidX * size) * scale, (s.Y + a.MidY + dy - t.MidY * size) * scale, false); return Alike(t, at, near, 0);
+    }
+    static readonly double[] Sizes = { 1, 0.9, 1.1 };
     const double Rough = 0.6;
     static readonly double[] Wide = { 1, 1, 1.08 }, High = { 1, 1.04, 0.98 };
     static bool Near(Seen s, int x, int y, int most) { return Math.Abs(s.X - x) < most && Math.Abs(s.Y - y) < most; }

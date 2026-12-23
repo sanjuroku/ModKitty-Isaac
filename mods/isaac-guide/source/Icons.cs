@@ -24,8 +24,8 @@ class Icons
     string Pack(string name) { return Path.Combine(game, @"resources\packed", name); }
     string Tool { get { return Path.Combine(game, @"tools\ResourceExtractor\ResourceExtractor.exe"); } }
     bool Old { get { return !File.Exists(file) || (File.Exists(Pack("afterbirthp.a")) && File.GetLastWriteTimeUtc(file) < File.GetLastWriteTimeUtc(Pack("afterbirthp.a"))) || !HasCards(); } }
-    // A file made before 1.8.0 has no cards.
-    bool HasCards() { try { return All().ContainsKey("k81"); } catch (IOException) { return false; } catch (InvalidDataException) { return false; } }
+    // A file made before 1.8.0 has no cards, one made before 1.11.2 has no shots and backs of cards.
+    bool HasCards() { try { return All().ContainsKey("k81") && All().ContainsKey("-rune 0 3"); } catch (IOException) { return false; } catch (InvalidDataException) { return false; } }
     public bool CanMake { get { return File.Exists(Tool) && File.Exists(Pack("graphics.a")); } }
     public bool Ready { get { return File.Exists(file); } }
 
@@ -101,7 +101,7 @@ class Icons
     {
         if (!Old || !CanMake) return;
         SortedDictionary<string, byte[]> found = new SortedDictionary<string, byte[]>(StringComparer.Ordinal); List<string> names = new List<string>();
-        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt"))) if (Key(line) != null || Sheet(line) != null) names.Add(line.Trim());
+        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt"))) if (Key(line) != null || Sheet(line) != null || Shots(line) != null) names.Add(line.Trim());
         WithTool(names, found);
         if (found.Count < 500) throw new InvalidDataException("only " + found.Count + " icons found in the game");
         using (MemoryStream m = new MemoryStream())
@@ -119,16 +119,25 @@ class Icons
     }
     // The cards that look like no other one on the ground: number of the card, column and row in the sheet. All tarot cards, for example, look the same.
     static readonly int[] Cards = { 43, 0, 3, 45, 1, 2, 47, 2, 0, 49, 0, 1, 50, 1, 1, 51, 1, 3, 78, 2, 2, 80, 3, 0 }, Runes = { 41, 2, 4, 55, 3, 4 };
+    // The backs that many cards share, column and row: tarot, playing cards, Magic, reversed tarot, treasure. Get Out of Jail Free looks much like the first.
+    // The two shapes of the common runes: the second one is a Black Rune in another colour.
+    static readonly int[] Backs = { 0, 0, 1, 0, 0, 2, 2, 1, 2, 3 }, Common = { 0, 3, 1, 3 };
     static int[] Sheet(string name)
     {
         Match m = Regex.Match(name, @"^resources/gfx/items/pick ups/pickup_(017_card|007_pill|soulstones)\.png\s*$", RegexOptions.IgnoreCase); if (!m.Success) return null;
         if (m.Groups[1].Value[2] == '7') return m.Groups[1].Value[1] == '1' ? Cards : Runes;
         int[] souls = new int[17 * 3]; for (int i = 0; i < 17; i++) { souls[i * 3] = 81 + i; souls[i * 3 + 1] = i % 8; souls[i * 3 + 2] = i / 8; } return souls;
     }
+    // Tears and the shots of enemies, 32 x 32 each. Some look like an item; these pictures tell them apart. Their keys start with "-".
+    static string Shots(string name)
+    {
+        Match m = Regex.Match(name, @"^resources/gfx/(bulletatlas|hushbullets|puke_bullets|tears_multidimensional)\.png\s*$", RegexOptions.IgnoreCase); return m.Success ? "-" + m.Groups[1].Value.ToLowerInvariant() : null;
+    }
     static void Add(string name, Stream picture, SortedDictionary<string, byte[]> to)
     {
-        int[] sheet = Sheet(name);
-        using (Bitmap b = new Bitmap(picture)) if (sheet != null) { for (int i = 0; i < sheet.Length; i += 3) if ((sheet[i + 1] + 1) * Side <= b.Width && (sheet[i + 2] + 1) * Side <= b.Height) to["k" + sheet[i]] = Read(b, sheet[i + 1] * Side, sheet[i + 2] * Side); }
+        int[] sheet = Sheet(name); string shots = Shots(name);
+        using (Bitmap b = new Bitmap(picture)) if (shots != null) { for (int y = 0; y < 8 && (y + 1) * Side <= b.Height; y++) for (int x = 0; x < 8 && (x + 1) * Side <= b.Width; x++) to[shots + " " + x + " " + y] = Read(b, x * Side, y * Side); }
+        else if (sheet != null) { for (int i = 0; i < sheet.Length; i += 3) if ((sheet[i + 1] + 1) * Side <= b.Width && (sheet[i + 2] + 1) * Side <= b.Height) to["k" + sheet[i]] = Read(b, sheet[i + 1] * Side, sheet[i + 2] * Side); int[] same = sheet == Cards ? Backs : sheet == Runes ? Common : new int[0]; for (int i = 0; i < same.Length; i += 2) to[(sheet == Cards ? "-card " : "-rune ") + same[i] + " " + same[i + 1]] = Read(b, same[i] * Side, same[i + 1] * Side); }
         else if (b.Width >= Side && b.Height >= Side) to[Key(name)] = Read(b, 0, 0);
     }
 

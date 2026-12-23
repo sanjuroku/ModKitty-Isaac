@@ -1,7 +1,7 @@
 ﻿# Paths, settings and logging.
 
 $AppName = 'ModKitty'
-$AppVersion = '1.5.0'
+$AppVersion = '1.5.1'
 $Repository = 'sanjuroku/ModKitty-Isaac'   # the GitHub repository with the releases, "owner/name"; empty: no updates of the tool
 $DataDir = Join-Path $RootDir 'data'
 $ModsDir = Join-Path $RootDir 'mods'

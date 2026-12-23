@@ -16,7 +16,7 @@ class Watch
     [DllImport("user32")] static extern bool ClientToScreen(IntPtr h, ref Point p);
 
     readonly Process game; readonly Icons icons; readonly string picture, mods; bool modsOff;
-    Sight sight; Task<List<Seen>> work; DateTime next; string shown = ""; int empty; bool failed;
+    Sight sight; Task<List<Seen>> work; DateTime next; string shown = ""; int empty; bool failed, again; List<Seen> before = new List<Seen>();
     class Place { public int X, Y; public int[] Light; public DateTime Time, Moved; }
     readonly Dictionary<string, Place> places = new Dictionary<string, Place>();
     public List<Seen> Items = new List<Seen>();
@@ -52,6 +52,7 @@ class Watch
             if (done.IsFaulted) { failed = true; Host.Log("reading the picture failed: " + done.Exception.GetBaseException().Message); Set(new List<Seen>()); return true; }
             List<Seen> l = done.Result; next = DateTime.UtcNow.AddSeconds(2); if (l == null || !on) return false;
             if (picture == "") l = Resting(l, sight == null ? null : sight.Light, sight == null ? 0 : sight.Width, places, DateTime.UtcNow);
+            if (picture == "" && !Settled(l)) { next = DateTime.UtcNow.AddMilliseconds(350); return false; }
             // Someone can stand in front of an item for a moment.
             if (l.Count == 0 && Items.Count > 0 && ++empty < 2) return false;
             return Set(l);
@@ -63,6 +64,16 @@ class Watch
         if (picture == "") { if (game == null || DateTime.UtcNow < next) return false; game.Refresh(); w = game.MainWindowHandle; if (w == IntPtr.Zero || GetForegroundWindow() != w) return false; }
         work = Task.Run(delegate { return See(w); });
         return picture != "" && Look(on, off);
+    }
+
+    // Something new is shown only if a second look, soon after the first, finds it at the same place: tears and other shots have moved on by then.
+    // False: look again before anything is shown.
+    bool Settled(List<Seen> l)
+    {
+        Predicate<Seen> known = delegate(Seen x) { return Items.Exists(delegate(Seen y) { return y.Key == x.Key; }); };
+        if (!again && !l.TrueForAll(known)) { again = true; before = new List<Seen>(l); return false; }
+        if (again) l.RemoveAll(delegate(Seen x) { return !known(x) && !before.Exists(delegate(Seen y) { return y.Key == x.Key && Math.Abs(y.X - x.X) <= 3 && Math.Abs(y.Y - x.Y) <= 3; }); });
+        again = false; return true;
     }
 
     // What follows a player or flies around looks like its item but does not stay where it is, unlike an item in the same picture of the room.
