@@ -49,7 +49,7 @@ class Host
     // Adds a line to ModKitty's log. A mod that runs from another folder has none.
     public static void Log(string text)
     {
-        string here = AppDomain.CurrentDomain.BaseDirectory, file = Path.GetFullPath(Path.Combine(here, @"..\..\log.txt"));
+        string here = AppDomain.CurrentDomain.BaseDirectory, file = Path.GetFullPath(Path.Combine(here, @"..\..\data\log.txt"));
         try { if (File.Exists(file)) File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + Path.GetFileName(here.TrimEnd('\\')) + ": " + text + "\r\n"); }
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
@@ -78,6 +78,7 @@ class Host
         if (shot) return h.Shot(make);
 
         string only = h.Option("process", "");   // the stand-in of a test
+        Stick.File = h.Option("stick", null);
         QuietForm.Unseen = only != "" && h.Number("unseen", 0) == 1;
         using (Mutex m = new Mutex(false, "ModKitty-" + id + only))
         {

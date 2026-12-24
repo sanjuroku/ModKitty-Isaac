@@ -345,6 +345,8 @@ abstract class Guide
     public virtual string Extra { get { return null; } }
     public virtual bool ExtraOn { get { return false; } }
     public virtual void DoExtra() { }
+    // The right stick of a controller turns and scrolls the pages; only for games that do not use it themselves.
+    public virtual bool Pad { get { return false; } }
     // Called 20 times a second.
     public virtual void Poll(bool active, bool shown) { }
     public virtual void Close() { }
@@ -532,11 +534,26 @@ class Overlay : QuietForm
             showDown = v;
             WatchMouse(active && wanted, w);
             guide.Poll(active, active && wanted);
+            if (guide.Pad && active && wanted && Visible) Steer();
             Look();
             if (!active || !wanted) { if (Visible) Hide(); return; }
             Place(w);
         }
         catch (InvalidOperationException) { }   // the game is just ending
+    }
+
+    // Right stick: up and down scroll, left and right turn the page once until it is let go.
+    bool turned;
+    void Steer()
+    {
+        float x, y; if (!Stick.Read(out x, out y)) return;
+        if (Math.Abs(x) < 0.4f) turned = false;
+        if (Math.Abs(x) > 0.7f && Math.Abs(x) > Math.Abs(y))
+        {
+            if (turned || box.Focused) return; int n = guide.Tabs.Length; turned = true;
+            if (n > 1) { Turn(false, styling || notes.Folded ? tab : (tab + (x > 0 ? 1 : n - 1)) % n); notes.Set("tab", tab.ToString()); }
+        }
+        else if (Math.Abs(y) > 0.3f && !notes.Folded && Math.Abs(y) > Math.Abs(x)) ScrollTo(scroll - (int)(y * S(36)));
     }
 
     void Place(IntPtr w)

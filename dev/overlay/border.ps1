@@ -23,8 +23,8 @@ function Send-F10($From) {
 }
 # The title bar folds the window (some guides keep a few rows); each page keeps its place.
 function Test-Pages($Window, $U, [int]$Other, [string]$Folder) {
-    $at = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Start-Sleep -Milliseconds 400
-    $small = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Start-Sleep -Milliseconds 400
+    $at = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Wait-Size $Window "$at" $false
+    $small = [Border]::Size($Window); [Border]::DoubleClick($Window, [int](60 * $U), [int](50 * $U)); Wait-Size $Window "$at" $true
     Check 'double click on the title folds and unfolds' ($small[1] -lt $at[1] -and "$([Border]::Size($Window))" -eq "$at") "$at -> $small -> $([Border]::Size($Window))"
     Save-Window $Window "$Folder\top.png"; [Border]::Wheel($Window, -240); Start-Sleep -Milliseconds 300; Save-Window $Window "$Folder\scrolled.png"
     foreach ($x in $Other, 20) { [Border]::Drag($Window, [int]($x * $U), [int](78 * $U), [int]($x * $U), [int](78 * $U)); Start-Sleep -Milliseconds 350 }
@@ -33,11 +33,15 @@ function Test-Pages($Window, $U, [int]$Other, [string]$Folder) {
     Check 'a page keeps its place' ($b -eq $c) 'scrolled and back differ'; if ($a -eq $b) { '     (this page is too short to scroll)' }
     [Border]::Wheel($Window, 1200); Start-Sleep -Milliseconds 200
 }
+# A busy computer can be slower: up to four seconds until the size is no longer (or again) the given one, then a moment for the end of the move.
+function Wait-Size($Window, [string]$Size, [bool]$Same) {
+    $end = (Get-Date).AddSeconds(4); while (("$([Border]::Size($Window))" -eq $Size) -ne $Same -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300
+}
 function Test-Border($Window, $Overlay, $Stand, [string]$Shot) {
-    $old = [Border]::Size($Window); [Border]::Drag($Window, $old[0] - 2, $old[1] - 2, $old[0] + 98, $old[1] + 58); Start-Sleep -Milliseconds 400
+    $old = [Border]::Size($Window); [Border]::Drag($Window, $old[0] - 2, $old[1] - 2, $old[0] + 98, $old[1] + 58); Wait-Size $Window "$old" $false
     $new = [Border]::Size($Window); Check 'border changes the size' ([Math]::Abs($new[0] - $old[0] - 100) -le 2 -and $new[1] -gt $old[1]) "$old -> $new, now at $([Border]::Place($Window)), screen $([Windows.Forms.Screen]::PrimaryScreen.Bounds)"
     if ($Shot) { Save-Window $Window $Shot }
-    [Border]::DoubleClick($Window, $new[0] - 2, [int]($new[1] / 2)); Start-Sleep -Milliseconds 400
+    [Border]::DoubleClick($Window, $new[0] - 2, [int]($new[1] / 2)); Wait-Size $Window "$old" $true
     Check 'double click restores the size' ("$([Border]::Size($Window))" -eq "$old") "$([Border]::Size($Window))"
     if ($Quiet) { return }
     Send-F10 $Stand.Id; $ours = [Border]::Front() -eq $Overlay.Id
