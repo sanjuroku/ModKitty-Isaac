@@ -75,7 +75,9 @@ Windows 10 / 11
 
 ## 编译
 
-用 Windows 自带的编译器，不用装别的。以撒助手运行 `mods\isaac-guide\source\build.ps1`，`ModKitty.exe` 运行 `build.ps1`。
+只想用的话，请点上面的下载按钮。仓库和 Source code 压缩包里只有源码，没有程序。
+
+编译用 Windows 自带的编译器，不用装别的：运行 `build.ps1` 得到 `ModKitty.exe`，运行 `mods\isaac-guide\source\build.ps1` 得到以撒助手。
 
 ---
 
