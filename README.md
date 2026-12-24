@@ -8,7 +8,7 @@
 
 打开游戏时自动出现，关闭游戏时自动停止
 
-### [⬇ 下载 ModKitty](../../releases/latest/download/ModKitty.zip)　　[⬇ 只下载以撒助手](../../releases/download/v2.0.0/isaac-guide-1.12.1.zip)
+### [⬇ 下载 ModKitty](../../releases/latest/download/ModKitty.zip)　　[⬇ 只下载以撒助手](../../releases/download/isaac-guide-1.12.2/isaac-guide-1.12.2.zip)
 
 第一次用：下载 ModKitty，里面已经带了以撒助手<br>已经有 ModKitty：只下载以撒助手，再导入
 
@@ -25,7 +25,7 @@ Windows 10 / 11
 
 > Windows 弹出安全警告时，点「更多信息 → 仍要运行」。原因是没有数字签名，代码全部公开。
 
-已经有 ModKitty 的话，下载[以撒助手](../../releases/download/v2.0.0/isaac-guide-1.12.1.zip)后不用解压，直接把 zip 拖进 mod 列表。
+已经有 ModKitty 的话，下载[以撒助手](../../releases/download/isaac-guide-1.12.2/isaac-guide-1.12.2.zip)后不用解压，直接把 zip 拖进 mod 列表。
 
 双击猫咪打开 mod 列表，可以开关、导入和删除 mod，修改选项。
 
