@@ -166,7 +166,10 @@ class ItemTexts
         return string.Join("\n", r.ToArray());
     }
 
-    const int Adult = 11;   // comes from pills, which are not counted
+    const int Adult = 14;   // comes from pills, which are not counted
+    // The other mod numbers the transformations in its own way. Here are its numbers in the order of the game's.
+    static readonly int[] FormOf = { 1, 3, 2, 10, 8, 5, 6, 4, 9, 7, 12, 14, 13, 15 };
+    public static int Form(int game) { return game >= 0 && game < FormOf.Length ? FormOf[game] : -1; }
     static bool Has(string live, string text) { return live != "" && live.Contains(text); }
 
     static void Load(string[] lines, Dictionary<string, string[]> to)

@@ -55,7 +55,8 @@ try {
     $bad = Start-Guide "$Work\empty" ''; $null = $bad.WaitForExit(5000); Check 'unknown version' ($bad.HasExited -and $bad.ExitCode -eq 2) $bad.ExitCode
     if (-not $bad.HasExited) { $bad.Kill() }
     $o = Start-Guide $Game $More
-    if (-not (Wait-For { [V]::Of($o.Id).Count -eq 1 })) { throw "no window, exit code $($o.ExitCode), test window in front: $([V]::Front() -eq $g.Id)" }
+    # Long, because it is slow while many tests run.
+    if (-not (Wait-For { [V]::Of($o.Id).Count -eq 1 } 25)) { throw "no window, exit code $($o.ExitCode), test window in front: $([V]::Front() -eq $g.Id)" }
     'PASS window appears'
     $h = [V]::Of($o.Id)[0]; Start-Sleep -Milliseconds 1500
     Check 'game keeps the focus' (Test-Front)

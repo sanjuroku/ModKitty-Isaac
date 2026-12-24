@@ -54,6 +54,27 @@ class Host
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // Written beside the old file first, so that there is always a complete one. Another program may be reading the file for a moment;
+    // when it stays busy, what is in memory is written with the next change.
+    public static void Write(string file, params string[] lines)
+    {
+        for (int i = 1; ; i++)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file + ".new", lines, Encoding.UTF8);
+                if (File.Exists(file)) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file);
+                return;
+            }
+            catch (Exception e)
+            {
+                if (!(e is IOException) && !(e is UnauthorizedAccessException)) throw;
+                if (i == 5) { Log(Path.GetFileName(file) + " could not be saved: " + e.Message); return; }
+            }
+            System.Threading.Thread.Sleep(20);
+        }
+    }
+
     // The style is kept beside the notes; without a file for these it is not saved.
     public static void LoadStyle(string[] args, string notes)
     {

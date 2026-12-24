@@ -85,7 +85,6 @@ class Style
     {
         if (file == null) return;
         string[] c = Array.ConvertAll(colours, delegate(Color x) { return (x.ToArgb() & 0xffffff).ToString("X6"); });
-        Directory.CreateDirectory(Path.GetDirectoryName(file));
-        File.WriteAllLines(file, new[] { "theme=" + Theme, "font=" + Font, "size=" + Size, "opacity=" + Opacity, "text=" + (Text ? 1 : 0), "shadow=" + (Shadow ? 1 : 0), "colours=" + string.Join(" ", c) }, Encoding.UTF8);
+        Host.Write(file, new[] { "theme=" + Theme, "font=" + Font, "size=" + Size, "opacity=" + Opacity, "text=" + (Text ? 1 : 0), "shadow=" + (Shadow ? 1 : 0), "colours=" + string.Join(" ", c) });
     }
 }

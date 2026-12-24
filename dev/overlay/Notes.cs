@@ -49,8 +49,6 @@ class Notes
         lines.Add("view\t" + (Folded ? 1 : 0) + "\t" + (All ? 1 : 0));
         foreach (string t in ticks) lines.Add("tick\t" + t);
         foreach (KeyValuePair<string, string> v in values) lines.Add("set\t" + v.Key + "\t" + v.Value);
-        Directory.CreateDirectory(Path.GetDirectoryName(file));
-        File.WriteAllLines(file + ".new", lines.ToArray(), Encoding.UTF8);
-        if (File.Exists(file)) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file);
+        Host.Write(file, lines.ToArray());
     }
 }

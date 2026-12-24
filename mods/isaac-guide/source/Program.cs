@@ -185,7 +185,7 @@ class IsaacGuide : Guide
         foreach (object o in List("items")) { Dictionary<string, object> d = (Dictionary<string, object>)o; l.Add(new KeyValuePair<string, int>("c" + d["id"], Convert.ToInt32(d["count"]))); }
         foreach (object o in List("trinkets")) l.Add(new KeyValuePair<string, int>("t" + ((Dictionary<string, object>)o)["id"], 1));
         foreach (object o in List("had")) l.Add(new KeyValuePair<string, int>("c" + o, 1));   // active items that were left behind count too
-        Dictionary<int, int> r = texts.Count(l); foreach (object o in List("forms")) r[Convert.ToInt32(o)] = 3; return r;
+        Dictionary<int, int> r = texts.Count(l); foreach (object o in List("forms")) r[ItemTexts.Form(Convert.ToInt32(o))] = 3; return r;
     }
     // At the right of the name, after the price or the number of them.
     string Rank(string key)
@@ -226,7 +226,7 @@ class IsaacGuide : Guide
         {
             Dictionary<string, object> d = (Dictionary<string, object>)o;
             object text, color; string key = (string)d["k"] + d["id"]; int price = Convert.ToInt32(d["price"]);
-            string cost = price > 0 ? price + " 硬币" : price < 0 && price > -10 ? "要用心换" : "";
+            string cost = price > 0 ? price + " 硬币" : price == -5 ? "要踩尖刺" : price == -6 ? "要用「" + texts.Name("t173", "你的灵魂") + "」换" : price < 0 && price > -10 ? "要用心换" : "";
             if ((bool)d["hidden"]) { if ((string)d["k"] == "c") p.Add("看不清的道具", "", cost).Indent = true; continue; }
             Item(p, "room", key, Convert.ToString(d["n"]), true, cost, d.TryGetValue("d", out text) && text != null ? texts.Live((string)text) : "", d.TryGetValue("c", out color) && color != null ? "q" + color : "");
         }
@@ -321,6 +321,8 @@ class IsaacGuide : Guide
             return l;
         }
         if (greedMode) { Add(l, "贪婪模式里走不到", "", false, true); return l; }
+        // After Dad's Note the way only leads back home.
+        if (id != "beast" && id != "home" && (ascent || home || Has(Note))) { Add(l, "回溯和回家的路上走不到", "", false, true); return l; }
         if (id == "mother")
         {
             Add(l, "从第 1 章的头目房去下水道（或污水道）", "打败头目后，花 1 把钥匙打开旁边的门。要先解锁“秘密出口”", Has(Knife1) || (other && stage <= 2) || stage > 2, false);
