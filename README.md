@@ -8,7 +8,9 @@
 
 打开游戏时自动出现，关闭游戏时自动停止
 
-### [⬇ 下载](../../releases/latest/download/ModKitty.zip)
+### [⬇ 下载 ModKitty](../../releases/latest/download/ModKitty.zip)　　[⬇ 只下载以撒助手](../../releases/latest/download/isaac-guide.zip)
+
+第一次用：下载 ModKitty，里面已经带了以撒助手<br>已经有 ModKitty：只下载以撒助手，再导入
 
 Windows 10 / 11
 
@@ -16,12 +18,14 @@ Windows 10 / 11
 
 ## 开始使用
 
-1. [下载](../../releases/latest/download/ModKitty.zip)并解压。
+1. [下载 ModKitty](../../releases/latest/download/ModKitty.zip) 并解压。
 2. 双击 **ModKitty**，任务栏右侧出现猫咪就好了。不用安装。
 3. 打开以撒，浮窗会自动出现。第一次用时，再重启一次游戏，实时数据才会显示。
 4. 想开机自动启动：双击猫咪，勾选「开机自动启动」。
 
 > Windows 弹出安全警告时，点「更多信息 → 仍要运行」。原因是没有数字签名，代码全部公开。
+
+已经有 ModKitty 的话，下载[以撒助手](../../releases/latest/download/isaac-guide.zip)后不用解压，直接把 zip 拖进 mod 列表。
 
 双击猫咪打开 mod 列表，可以开关、导入和删除 mod，修改选项。
 
@@ -71,7 +75,7 @@ Windows 10 / 11
 
 ## 编译
 
-用 Windows 自带的编译器，不用装别的。以撒助手运行 `mods\isaac-guide\source\build.ps1`，`ModKitty.exe` 的命令写在 `src\Launcher.cs` 开头。
+用 Windows 自带的编译器，不用装别的。以撒助手运行 `mods\isaac-guide\source\build.ps1`，`ModKitty.exe` 运行 `build.ps1`。
 
 ---
 
