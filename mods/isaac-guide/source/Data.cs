@@ -27,7 +27,9 @@ class ItemTexts
             if (File.Exists(file)) { string[] lines = File.ReadAllLines(file, Encoding.UTF8); Load(lines, All); LoadMore(lines); }
             file = Path.Combine(root, "descriptions", part, "en_us.lua"); if (File.Exists(file)) Load(File.ReadAllLines(file, Encoding.UTF8), english);
             file = Path.Combine(root, "descriptions", part, "transformations.lua");
-            if (File.Exists(file)) foreach (Match m in Regex.Matches(File.ReadAllText(file, Encoding.UTF8), @"\[""(5\.\d+\.\d+)""\]\s*=\s*""([\d,]+)""")) forms[KeyOf(m.Groups[1].Value)] = m.Groups[2].Value;
+            if (File.Exists(file))
+                foreach (Match m in Regex.Matches(File.ReadAllText(file, Encoding.UTF8), @"\[""(5\.\d+\.\d+)""\]\s*=\s*""([\d,]+)"""))
+                    forms[KeyOf(m.Groups[1].Value)] = m.Groups[2].Value;
         }
         LoadPools(Path.Combine(root, "features", "eid_xmldata_rep+.lua"));
     }
@@ -49,7 +51,8 @@ class ItemTexts
     // The lists with changes by another item: its number, and the kind of the keys in it.
     static readonly string[,] Partners =
     {
-        { "carBattery", "c356", "c" }, { "BFFSSynergies", "c247", "c" }, { "bookOfVirtuesWisps", "c584", "c" }, { "bookOfBelialBuffs", "", "c" }, { "bingeEaterBuffs", "c664", "c" }, { "tarotClothBuffs", "c451", "k" }
+        { "carBattery", "c356", "c" }, { "BFFSSynergies", "c247", "c" }, { "bookOfVirtuesWisps", "c584", "c" }, { "bookOfBelialBuffs", "", "c" },
+        { "bingeEaterBuffs", "c664", "c" }, { "tarotClothBuffs", "c451", "k" }
     };
 
     // What "Birthright" does, in the order of the game's characters.
@@ -62,7 +65,8 @@ class ItemTexts
     }
     void LoadMore(string[] lines)
     {
-        Regex list = new Regex(@"^\s*(?:local\s+)?(?:EID\.descriptions\[languageCode\]\.)?(\w+)\s*=\s*\{(.*)$"), entry = new Regex(@"^\s*\[(?:""(5\.\d+\.\d+)""|(\d+))\]\s*=\s*(\{.*?\}|""(?:\\.|[^""\\])*"")\s*,?\s*(--.*)?$");
+        Regex list = new Regex(@"^\s*(?:local\s+)?(?:EID\.descriptions\[languageCode\]\.)?(\w+)\s*=\s*\{(.*)$"),
+            entry = new Regex(@"^\s*\[(?:""(5\.\d+\.\d+)""|(\d+))\]\s*=\s*(\{.*?\}|""(?:\\.|[^""\\])*"")\s*,?\s*(--.*)?$");
         string name = null;
         foreach (string line in lines)
         {
@@ -71,11 +75,19 @@ class ItemTexts
             m = list.Match(line);
             if (m.Success)
             {
-                name = m.Groups[1].Value; if (name.StartsWith("rep")) name = char.ToUpperInvariant(name[3]) == 'B' && name.StartsWith("repBFFS") ? name.Substring(3) : char.ToLowerInvariant(name[3]) + name.Substring(4);
+                name = m.Groups[1].Value;
+                if (name.StartsWith("rep"))
+                    name = char.ToUpperInvariant(name[3]) == 'B' && name.StartsWith("repBFFS") ? name.Substring(3)
+                        : char.ToLowerInvariant(name[3]) + name.Substring(4);
                 continue;
             }
             if (line.StartsWith("}")) { name = null; continue; }
-            if (name == "birthright") { m = Regex.Match(line, @"^\s*\{""([^""]*)"",\s*""[^""]*"",\s*""((?:\\.|[^""\\])*)""\}"); if (m.Success) birthright.Add(new[] { m.Groups[1].Value, Plain(m.Groups[2].Value) }); continue; }
+            if (name == "birthright")
+            {
+                m = Regex.Match(line, @"^\s*\{""([^""]*)"",\s*""[^""]*"",\s*""((?:\\.|[^""\\])*)""\}");
+                if (m.Success) birthright.Add(new[] { m.Groups[1].Value, Plain(m.Groups[2].Value) });
+                continue;
+            }
             if (name == "itemPoolNames") { foreach (Match w in Regex.Matches(line, @"""([^""]*)""")) poolNames.Add(w.Groups[1].Value); continue; }
             if (name == "transformations") { m = Regex.Match(line, @"^\s*""([^""]*)"""); if (m.Success) formNames.Add(m.Groups[1].Value.TrimEnd('！', '？', '!', '?')); continue; }
             if (name == null || !(m = entry.Match(line)).Success) continue;
@@ -89,7 +101,12 @@ class ItemTexts
     // "text", or { old number, new number }
     static string Value(string s)
     {
-        List<string> parts = new List<string>(); foreach (Match m in Regex.Matches(s, @"""((?:\\.|[^""\\])*)""|-?[\d.]+")) { parts.Add(m.Value[0] == '"' ? Plain(m.Groups[1].Value) : m.Value); if (m.Value[0] == '"' && s[0] == '"') break; }
+        List<string> parts = new List<string>();
+        foreach (Match m in Regex.Matches(s, @"""((?:\\.|[^""\\])*)""|-?[\d.]+"))
+        {
+            parts.Add(m.Value[0] == '"' ? Plain(m.Groups[1].Value) : m.Value);
+            if (m.Value[0] == '"' && s[0] == '"') break;
+        }
         return parts.Count == 0 ? "" : parts.Count == 1 ? parts[0].Replace("{1}", "") : "数值 " + parts[0] + " → " + parts[1];
     }
     void LoadPools(string file)
@@ -102,18 +119,31 @@ class ItemTexts
             if (!on) continue;
             // The last three greed pools stand in another order than their names.
             int at = line.Contains("-- greedCurse") ? 21 : line.Contains("-- greedDevil") ? 19 : line.Contains("-- greedAngel") ? 20 : n;
-            foreach (Match m in Regex.Matches(line, @"\{(\d+), [\d.]+\}")) { int id = int.Parse(m.Groups[1].Value); List<int> l; if (!pools.TryGetValue(id, out l)) pools[id] = l = new List<int>(); if (!l.Contains(at)) l.Add(at); }
+            foreach (Match m in Regex.Matches(line, @"\{(\d+), [\d.]+\}"))
+            {
+                int id = int.Parse(m.Groups[1].Value);
+                List<int> l;
+                if (!pools.TryGetValue(id, out l)) pools[id] = l = new List<int>();
+                if (!l.Contains(at)) l.Add(at);
+            }
             n++;
         }
     }
 
     // The text of a click-free row. "who" is the game's number of the character, or -1.
-    public string Short(string key, int who) { return key != Birthright ? Text(key) : who >= 0 && who < birthright.Count ? birthright[who][0] + "：" + birthright[who][1].Replace("\n", "；") : Text(key) + "，点开看每个角色"; }
+    public string Short(string key, int who)
+    {
+        return key != Birthright ? Text(key) : who >= 0 && who < birthright.Count ? birthright[who][0] + "：" + birthright[who][1].Replace("\n", "；")
+            : Text(key) + "，点开看每个角色";
+    }
 
     // A text the other mod wrote for this moment. Other items are named in it by their numbers.
     public string Live(string text)
     {
-        text = Regex.Replace(text, @"\{\{Name(?:Only)?(?:(5\.\d+\.\d+)|([CTKP])(\d+))\}\}", delegate(Match m) { return Name(m.Groups[1].Success ? KeyOf(m.Groups[1].Value) : m.Groups[2].Value.ToLowerInvariant() + m.Groups[3].Value, ""); });
+        text = Regex.Replace(text, @"\{\{Name(?:Only)?(?:(5\.\d+\.\d+)|([CTKP])(\d+))\}\}", delegate(Match m)
+        {
+            return Name(m.Groups[1].Success ? KeyOf(m.Groups[1].Value) : m.Groups[2].Value.ToLowerInvariant() + m.Groups[3].Value, "");
+        });
         return Regex.Replace(Plain(text), @"\n{2,}", "\n");
     }
 
@@ -123,10 +153,15 @@ class ItemTexts
     public void Take(object[] list, string mods)
     {
         foreach (string k in Extras.Keys) { All.Remove(k); this.english.Remove(k); } Extras.Clear();
-        List<string> folders = new List<string>(); if (list.Length > 0 && Directory.Exists(mods)) foreach (string f in Directory.GetDirectories(mods)) if (!File.Exists(Path.Combine(f, "disable.it"))) folders.Add(f);
+        List<string> folders = new List<string>();
+        if (list.Length > 0 && Directory.Exists(mods))
+            foreach (string f in Directory.GetDirectories(mods)) if (!File.Exists(Path.Combine(f, "disable.it"))) folders.Add(f);
         foreach (object o in list)
         {
-            Dictionary<string, object> d = (Dictionary<string, object>)o; object v; string key = (string)d["k"], english = Convert.ToString(d["n"]), name = d.TryGetValue("t", out v) && v != null ? Plain((string)v) : "", text = d.TryGetValue("d", out v) && v != null ? Live((string)v) : "";
+            Dictionary<string, object> d = (Dictionary<string, object>)o;
+            object v;
+            string key = (string)d["k"], english = Convert.ToString(d["n"]), name = d.TryGetValue("t", out v) && v != null ? Plain((string)v) : "",
+                text = d.TryGetValue("d", out v) && v != null ? Live((string)v) : "";
             if (All.ContainsKey(key)) continue;
             Extra x = new Extra(); Extras[key] = x; All[key] = new[] { name != "" ? name : english, text }; this.english[key] = new[] { english };
             if (!d.TryGetValue("g", out v) || v == null) continue;
@@ -134,7 +169,13 @@ class ItemTexts
             {
                 foreach (string part in Directory.GetDirectories(folder, "resources*")) { string f = Path.Combine(part, ((string)v).Replace('/', '\\')); if (File.Exists(f)) x.Picture = f; }
                 if (x.Picture == "") continue;
-                string about = Path.Combine(folder, "metadata.xml"); if (File.Exists(about)) { string s = File.ReadAllText(about, Encoding.UTF8); x.Mod = System.Net.WebUtility.HtmlDecode(Regex.Match(s, "<name>(.*?)</name>", RegexOptions.Singleline).Groups[1].Value.Trim()); x.Link = Regex.Match(s, @"<id>(\d+)</id>").Groups[1].Value; }
+                string about = Path.Combine(folder, "metadata.xml");
+                if (File.Exists(about))
+                {
+                    string s = File.ReadAllText(about, Encoding.UTF8);
+                    x.Mod = System.Net.WebUtility.HtmlDecode(Regex.Match(s, "<name>(.*?)</name>", RegexOptions.Singleline).Groups[1].Value.Trim());
+                    x.Link = Regex.Match(s, @"<id>(\d+)</id>").Groups[1].Value;
+                }
                 break;
             }
         }
@@ -144,7 +185,9 @@ class ItemTexts
     public Dictionary<int, int> Count(IEnumerable<KeyValuePair<string, int>> items)
     {
         Dictionary<int, int> r = new Dictionary<int, int>(); string s;
-        foreach (KeyValuePair<string, int> i in items) if (forms.TryGetValue(i.Key, out s)) foreach (string f in s.Split(',')) { int n; r.TryGetValue(int.Parse(f), out n); r[int.Parse(f)] = n + i.Value; }
+        foreach (KeyValuePair<string, int> i in items)
+            if (forms.TryGetValue(i.Key, out s))
+                foreach (string f in s.Split(',')) { int n; r.TryGetValue(int.Parse(f), out n); r[int.Parse(f)] = n + i.Value; }
         return r;
     }
 
@@ -152,16 +195,31 @@ class ItemTexts
     public string Details(string key, int who, string live, Dictionary<int, int> had)
     {
         List<string> r = new List<string>(); string s = live != "" ? live : key == Birthright && who >= 0 ? Short(key, who) : Text(key); if (s != "") r.Add(s);
-        if (key == Birthright && who < 0) for (int i = 0; i < birthright.Count; i++) { int same = birthright.FindIndex(delegate(string[] b) { return b[1] == birthright[i][1]; }); if (same == i) r.Add(birthright[i][0] + "：" + birthright[i][1].Replace("\n", "；")); }
+        if (key == Birthright && who < 0)
+            for (int i = 0; i < birthright.Count; i++)
+            {
+                int same = birthright.FindIndex(delegate(string[] b) { return b[1] == birthright[i][1]; });
+                if (same == i) r.Add(birthright[i][0] + "：" + birthright[i][1].Replace("\n", "；"));
+            }
         int id = int.Parse(key.Substring(1)); bool item = key[0] == 'c'; List<string> l = new List<string>();
         List<int> p;
         if (item && pools.TryGetValue(id, out p)) foreach (int i in p) if (i < poolNames.Count && !l.Contains(poolNames[i])) l.Add(poolNames[i]);
         if (l.Count > 0) r.Add("道具池：" + string.Join("、", l.ToArray()));
-        l.Clear(); if (forms.TryGetValue(key, out s)) foreach (string f in s.Split(',')) { int i = int.Parse(f); if (i >= formNames.Count || formNames[i] == "") continue; int n = 0; if (had != null) had.TryGetValue(i, out n); l.Add(formNames[i] + (had == null || i == Adult ? "" : n >= 3 ? "（已变身）" : "（" + n + "/3）")); }
+        l.Clear();
+        if (forms.TryGetValue(key, out s))
+            foreach (string f in s.Split(','))
+            {
+                int i = int.Parse(f);
+                if (i >= formNames.Count || formNames[i] == "") continue;
+                int n = 0;
+                if (had != null) had.TryGetValue(i, out n);
+                l.Add(formNames[i] + (had == null || i == Adult ? "" : n >= 3 ? "（已变身）" : "（" + n + "/3）"));
+            }
         if (l.Count > 0) r.Add("算进变身：" + string.Join("、", l.ToArray()));
         Dictionary<string, string> d;
         for (int i = 0; i < Partners.GetLength(0); i++)
-            if (extra.TryGetValue(Partners[i, 0], out d) && d.TryGetValue(key, out s) && !Has(live, s)) r.Add((Partners[i, 1] == "" ? "犹大有长子名分时" : "有" + Name(Partners[i, 1], "") + "时") + "：" + s.Replace("\n", "；"));
+            if (extra.TryGetValue(Partners[i, 0], out d) && d.TryGetValue(key, out s) && !Has(live, s))
+                r.Add((Partners[i, 1] == "" ? "犹大有长子名分时" : "有" + Name(Partners[i, 1], "") + "时") + "：" + s.Replace("\n", "；"));
         if (extra.TryGetValue("conditions", out d) && d.TryGetValue(key, out s) && !Has(live, s)) r.Add("贪婪模式：" + s.Replace("\n", "；"));
         return string.Join("\n", r.ToArray());
     }
@@ -255,12 +313,22 @@ class Unlocked
     }
     public bool Has(int id) { return id > 0 && id < data.Length && data[id] != 0; }
 
-    public static string Folder()
+    // Without the Steam Cloud the saves are in "local", the game's folder in the documents.
+    const string Cloud = "rep+persistentgamedata*.dat", Local = "*persistentgamedata*.dat";
+    public static string Pattern(string folder) { return folder != null && Path.GetFileName(folder) == "remote" ? Cloud : Local; }
+    public static string Folder(string local)
     {
-        object steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null);
+        string cloud = CloudFolder(), a = Newest(cloud, Cloud), b = Newest(local, Local);
+        if (b == null) return cloud;
+        return a == null || File.GetLastWriteTimeUtc(b) > File.GetLastWriteTimeUtc(a) ? local : cloud;
+    }
+    public static string Steam() { return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string; }
+    static string CloudFolder()
+    {
+        string steam = Steam();
         if (steam == null) return null;
         string best = null; DateTime time = DateTime.MinValue;
-        string all = Path.Combine(((string)steam).Replace('/', '\\'), "userdata");
+        string all = Path.Combine(steam.Replace('/', '\\'), "userdata");
         if (!Directory.Exists(all)) return null;
         foreach (string user in Directory.GetDirectories(all))
         {
@@ -294,7 +362,7 @@ class Unlocked
 // The small mod inside the game that writes down what the player carries.
 static class GameMod
 {
-    const string Name = "modkitty-overlay", Reader = "modkitty-commands";
+    public const string Name = "modkitty-overlay", Reader = "modkitty-commands";
     // True: put in or renewed just now, so the game must be started again.
     public static bool Install(string from, string game) { return Install(from, game, Reader) | Install(from, game, Name); }
     static bool Install(string from, string game, string name)
@@ -310,6 +378,4 @@ static class GameMod
         }
         return isNew;
     }
-    public static string Data(string game) { return Path.Combine(game, "data", Name); }
-    public static string Commands(string game) { return Path.Combine(game, "data", Reader); }
 }

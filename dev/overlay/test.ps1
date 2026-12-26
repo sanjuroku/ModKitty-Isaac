@@ -1,6 +1,6 @@
 ﻿# Tests the window of a guide mod with a stand-in game. A window opens for about 12 seconds and must stay in front.
 # Example: test.ps1 -Mod isaac-guide -Game 'G:\...\The Binding of Isaac Rebirth' -More '--data C:\temp\data' -SearchTab 3 -Tabs 4
-param([Parameter(Mandatory)][string]$Mod, [Parameter(Mandatory)][string]$Game, [string]$More = '', [int]$SearchTab = -1, [int]$Tabs = 1, [string]$Press = '', [string]$Hover = '', [switch]$Stick, [string]$Work = (Join-Path $env:TEMP "ModKitty-$Mod"), [switch]$Quiet)
+param([Parameter(Mandatory)][string]$Mod, [Parameter(Mandatory)][string]$Game, [string]$More = '', [int]$SearchTab = -1, [int]$Tabs = 1, [string]$Press = '', [string]$Hover = '', [string]$Work = (Join-Path $env:TEMP "ModKitty-$Mod"), [switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "mods\$Mod"
 $info = Get-Content "$root\mod.json" -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -42,7 +42,7 @@ Copy-Item "$PSScriptRoot\FakeGame.cs.txt" "$Work\FakeGame.cs"
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -target:winexe "-out:$Work\$standIn.exe" -r:System.Windows.Forms.dll -r:System.Drawing.dll "$Work\FakeGame.cs"
 function Test-Front { $Quiet -or [V]::Front() -eq $g.Id }   # nothing is in front on the unseen desktop
 function Wait-For([scriptblock]$Test, $Seconds = 8) { $end = (Get-Date).AddSeconds($Seconds); while (-not (& $Test) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }; [bool](& $Test) }
-function Start-Guide($Folder, $Extra) { $p = Start-Process "$root\$($info.program)" "--font `"Noto Serif SC`" --process $standIn --unseen $([int][bool]$Quiet) --parent $PID --game `"$Folder`" --notes `"$Work\notes.txt`" --stick `"$Work\stick.txt`" $Extra" -PassThru; $null = $p.Handle; $p }
+function Start-Guide($Folder, $Extra) { $p = Start-Process "$root\$($info.program)" "--font `"Noto Serif SC`" --process $standIn --unseen $([int][bool]$Quiet) --parent $PID --game `"$Folder`" --notes `"$Work\notes.txt`" $Extra" -PassThru; $null = $p.Handle; $p }
 function Send-Key($Key) { if ([V]::Front() -ne $g.Id) { throw 'The test window lost the focus.' }; [V]::keybd_event($Key, 0, 0, 0); Start-Sleep -Milliseconds 130; [V]::keybd_event($Key, 0, 2, 0); Start-Sleep -Milliseconds 250 }
 . "$PSScriptRoot\border.ps1"
 function Save-Window($Window, $File) { [V]::Shot($Window, $File) }
@@ -61,10 +61,11 @@ try {
     $h = [V]::Of($o.Id)[0]; Start-Sleep -Milliseconds 1500
     Check 'game keeps the focus' (Test-Front)
     $r = New-Object int[] 4; $null = [V]::GetWindowRect($h, $r); $u = ($r[2] - $r[0]) / 390
+    if ($Tabs -gt 1) { [V]::Shot($h, "$Work\start.png"); $last = (Get-FileHash "$Work\start.png").Hash }   # the first page, so that the first click is waited for too
     for ($i = $Tabs - 1; $i -ge 0; $i--) {
         if ($Tabs -gt 1) { [V]::Click($h, [int](390 * $u * ($i + 0.5) / $Tabs), [int](78 * $u)); Start-Sleep -Milliseconds 350 }
-        # A busy computer can be slower: up to three seconds until the page has changed.
-        $end = (Get-Date).AddSeconds(3); do { [V]::Shot($h, "$Work\tab$i.png"); $hash = (Get-FileHash "$Work\tab$i.png").Hash; $same = $hash -eq $last; if ($same) { Start-Sleep -Milliseconds 150 } } while ($same -and (Get-Date) -lt $end); $last = $hash
+        # A busy computer can be slower: up to 15 seconds until the page has changed.
+        $end = (Get-Date).AddSeconds(15); do { [V]::Shot($h, "$Work\tab$i.png"); $hash = (Get-FileHash "$Work\tab$i.png").Hash; $same = $hash -eq $last; if ($same) { Start-Sleep -Milliseconds 150 } } while ($same -and (Get-Date) -lt $end); $last = $hash
     }
     if ($Hover -and -not $Quiet) {   # a question mark on the first page, in points of the unscaled window
         $x, $y = $Hover.Split(','); $old = New-Object int[] 2; $null = [V]::GetCursorPos($old); $null = [V]::GetWindowRect($h, $r)
@@ -75,14 +76,6 @@ try {
     Check 'clicks leave the focus alone' (Test-Front)
     if ($Tabs -gt 1) { Check 'pages differ' (@(0..($Tabs - 1) | ForEach-Object { (Get-FileHash "$Work\tab$_.png").Hash } | Sort-Object -Unique).Count -eq $Tabs) }
     if ($Tabs -gt 1) { Test-Pages $h $u 370 $Work }
-    if ($Stick) {   # -Stick: the page turns once each time the right stick is pushed, and scrolls
-        function Get-Page { @((Get-Content "$Work\notes.txt" -Encoding UTF8) -match '^set\ttab\t')[0] }
-        function Push($To, $Ms) { [IO.File]::WriteAllText("$Work\stick.txt", $To); Start-Sleep -Milliseconds $Ms }
-        Push '0 0' 300; $was = Get-Page; Push '1 0' 900; $right = Get-Page; Push '0 0' 300; Push '-1 0' 900; $back = Get-Page; Push '0 0' 300
-        Check 'stick turns the page once' ($was -eq "set`ttab`t0" -and $right -eq "set`ttab`t1" -and $back -eq $was) "$was, $right, $back"
-        [V]::Shot($h, "$Work\stick0.png"); Push '0 -1' 600; Push '0 0' 300; [V]::Shot($h, "$Work\stick1.png"); Push '0 1' 2500; Push '0 0' 300; [V]::Shot($h, "$Work\stick2.png")
-        $a, $b, $c = 0..2 | ForEach-Object { (Get-FileHash "$Work\stick$_.png").Hash }; Check 'stick scrolls down and up' ($a -ne $b -and $a -eq $c) 'pictures'
-    }
     # -Press 'x,y,name,value;...': buttons on the first page that must set these values in the notes
     foreach ($one in $Press -split ';' | Where-Object { $_ }) {
         $x, $y, $name, $value = $one -split ','; [V]::Click($h, [int]([int]$x * $u), [int]([int]$y * $u)); Start-Sleep -Milliseconds 500
@@ -100,7 +93,12 @@ try {
     }
     # The style page: the third theme, then the second opacity. Positions fit the standard font and size.
     $down = if ($Tabs -gt 1) { 0 } else { -30 }
-    foreach ($at in (332, 19), (134, (148 + $down)), (88, (399 + $down))) { [V]::Click($h, [int]($at[0] * $u), [int]($at[1] * $u)); Start-Sleep -Milliseconds 400 }
+    foreach ($at in (332, 19), (134, (148 + $down)), (88, (399 + $down))) {
+        # On a busy computer the window needs longer: wait until it looks different. The opacity does not show in the picture, only in the file.
+        [V]::Shot($h, "$Work\style.png"); $old = (Get-FileHash "$Work\style.png").Hash; [V]::Click($h, [int]($at[0] * $u), [int]($at[1] * $u)); $end = (Get-Date).AddSeconds(8)
+        do { Start-Sleep -Milliseconds 400; [V]::Shot($h, "$Work\style.png"); $new = (Get-FileHash "$Work\style.png").Hash
+            $saved = (Test-Path "$Work\overlay-style.txt") -and (Get-Content "$Work\overlay-style.txt" -Encoding UTF8) -match 'opacity=80' } while ($new -eq $old -and -not $saved -and (Get-Date) -lt $end)
+    }
     [V]::Shot($h, "$Work\style.png")
     $style = if (Test-Path "$Work\overlay-style.txt") { (Get-Content "$Work\overlay-style.txt" -Encoding UTF8) -join ';' }
     Check 'style changes' ($style -match 'colours=23252B' -and $style -match 'opacity=80') $style

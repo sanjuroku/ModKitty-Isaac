@@ -11,7 +11,8 @@ class Commands
     static readonly string[][] Common = {
         new[] { "作弊开关，再点一次关闭", "无敌=debug 3", "攻击力 +40=debug 4", "主动道具无限充能=debug 8", "超高幸运=debug 9", "敌人很快死光=debug 10" },
         new[] { "房间", "回到上一个房间=rewind", "商店补货=restock", "随机道具=spawn 5.100", "换一张本层地图=reseed" },
-        new[] { "从道具池随机给一个道具", "宝箱房=combo 0.1", "商店=combo 1.1", "头目=combo 2.1", "恶魔房=combo 3.1", "天使房=combo 4.1", "隐藏房=combo 5.1", "图书馆=combo 6.1", "挑战房=combo 7.1", "金箱=combo 8.1", "红箱=combo 9.1", "乞丐=combo 10.1", "恶魔乞丐=combo 11.1", "诅咒房=combo 12.1", "钥匙乞丐=combo 13.1" },
+        new[] { "从道具池随机给一个道具", "宝箱房=combo 0.1", "商店=combo 1.1", "头目=combo 2.1", "恶魔房=combo 3.1", "天使房=combo 4.1", "隐藏房=combo 5.1", "图书馆=combo 6.1",
+            "挑战房=combo 7.1", "金箱=combo 8.1", "红箱=combo 9.1", "乞丐=combo 10.1", "恶魔乞丐=combo 11.1", "诅咒房=combo 12.1", "钥匙乞丐=combo 13.1" },
         new[] { "本层的诅咒", "没有诅咒=curse 0", "黑暗=curse 1", "迷宫=curse 2", "迷途=curse 4", "未知=curse 8", "诅咒=curse 16", "混乱=curse 32", "致盲=curse 64", "大房间=curse 128" },
         new[] { "显示信息，再点一次关闭", "伤害数字=debug 7", "敌人血量=debug 15", "碰撞范围=debug 6", "房间信息=debug 5", "道具信息=debug 12", "实体坐标=debug 1", "格子=debug 2", "格子信息=debug 11", "格子碰撞点=debug 13", "Lua 内存=debug 14" } };
     static readonly string[][] Drops = {
@@ -29,13 +30,16 @@ class Commands
         new[] { "火堆和雕像", "火堆=1400", "恶魔雕像=5000", "天使雕像=5001" },
         new[] { "大便", "普通=1500", "玉米=1495", "红色=1490", "金色=1496", "彩虹=1494", "黑色=1497", "白色=1498" } };
     static readonly string[][] Travel = {
-        new[] { "第 1 章", "地下室 1=stage 1", "地下室 2=stage 2", "地窖 1=stage 1a", "地窖 2=stage 2a", "燃烧地下室 1=stage 1b", "燃烧地下室 2=stage 2b", "下水道 1=stage 1c", "下水道 2=stage 2c", "污水井 1=stage 1d", "污水井 2=stage 2d" },
+        new[] { "第 1 章", "地下室 1=stage 1", "地下室 2=stage 2", "地窖 1=stage 1a", "地窖 2=stage 2a", "燃烧地下室 1=stage 1b", "燃烧地下室 2=stage 2b", "下水道 1=stage 1c",
+            "下水道 2=stage 2c", "污水井 1=stage 1d", "污水井 2=stage 2d" },
         new[] { "第 2 章", "洞穴 1=stage 3", "洞穴 2=stage 4", "墓穴 1=stage 3a", "墓穴 2=stage 4a", "淹水洞穴 1=stage 3b", "淹水洞穴 2=stage 4b", "矿洞 1=stage 3c", "矿洞 2=stage 4c", "灰坑 1=stage 3d", "灰坑 2=stage 4d" },
         new[] { "第 3 章", "深牢 1=stage 5", "深牢 2=stage 6", "坟场 1=stage 5a", "坟场 2=stage 6a", "阴湿深牢 1=stage 5b", "阴湿深牢 2=stage 6b", "陵墓 1=stage 5c", "陵墓 2=stage 6c", "炼狱 1=stage 5d", "炼狱 2=stage 6d" },
         new[] { "第 4 章", "子宫 1=stage 7", "子宫 2=stage 8", "血宫 1=stage 7a", "血宫 2=stage 8a", "结痂子宫 1=stage 7b", "结痂子宫 2=stage 8b", "尸宫 1=stage 7c", "尸宫 2=stage 8c" },
         new[] { "最后几层", "死寂=stage 9", "教堂=stage 10a", "宝箱层=stage 11a", "阴间=stage 10", "暗室=stage 11", "虚空=stage 12", "家=stage 13" },
-        new[] { "特殊房间", "商店=goto s.shop.1", "宝箱房=goto s.treasure.1", "天使房=goto s.angel.1", "恶魔房=goto s.devil.1", "隐藏房=goto s.secret.1", "超级隐藏房=goto s.supersecret.1", "究极隐藏房=goto s.ultrasecret.1", "星象房=goto s.planetarium.1", "图书馆=goto s.library.1", "献祭房=goto s.sacrifice.1",
-            "诅咒房=goto s.curse.1", "挑战房=goto s.challenge.1", "赌博房=goto s.arcade.1", "骰子房=goto s.dice.1", "金箱房=goto s.chest.1", "卧室=goto s.isaacs.1", "脏卧室=goto s.barren.1", "黑市=goto s.blackmarket.1", "错误房=goto s.error.1" } };
+        new[] { "特殊房间", "商店=goto s.shop.1", "宝箱房=goto s.treasure.1", "天使房=goto s.angel.1", "恶魔房=goto s.devil.1", "隐藏房=goto s.secret.1",
+            "超级隐藏房=goto s.supersecret.1", "究极隐藏房=goto s.ultrasecret.1", "星象房=goto s.planetarium.1", "图书馆=goto s.library.1", "献祭房=goto s.sacrifice.1",
+            "诅咒房=goto s.curse.1", "挑战房=goto s.challenge.1", "赌博房=goto s.arcade.1", "骰子房=goto s.dice.1", "金箱房=goto s.chest.1", "卧室=goto s.isaacs.1",
+                "脏卧室=goto s.barren.1", "黑市=goto s.blackmarket.1", "错误房=goto s.error.1" } };
 
     readonly string folder;   // the saved data of the small mod that reads the commands
     readonly List<string> sent = new List<string>();   // the latest ones
@@ -46,7 +50,13 @@ class Commands
 
     public Commands(string folder, int part) { this.folder = folder; this.part = part; }
 
-    public void Hear(long number, string answer, string trouble) { ran = number; this.answer = answer; if (trouble != this.trouble && trouble != "") Host.Log("the game could not read the commands: " + trouble); this.trouble = trouble; }
+    public void Hear(long number, string answer, string trouble)
+    {
+        ran = number;
+        this.answer = answer;
+        if (trouble != this.trouble && trouble != "") Host.Log("the game could not read the commands: " + trouble);
+        this.trouble = trouble;
+    }
 
     public void Send(string command)
     {
@@ -56,7 +66,14 @@ class Commands
         waiting = command; since = DateTime.UtcNow;
         // One file for each of the three saves of the game. The game may be reading at this moment.
         for (int i = 0; ; i++)
-            try { Directory.CreateDirectory(folder); for (int slot = 1; slot <= 3; slot++) File.WriteAllText(Path.Combine(folder, "save" + slot + ".dat"), "[" + string.Join(", ", sent.ToArray()) + "]", new UTF8Encoding(false)); break; }
+            try
+            {
+                Directory.CreateDirectory(folder);
+                for (int slot = 1; slot <= 3; slot++)
+                    File.WriteAllText(Path.Combine(folder, "save" + slot + ".dat"), "[" + string.Join(", ", sent.ToArray()) + "]",
+                        new UTF8Encoding(false));
+                break;
+            }
             catch (IOException) { if (i == 5) { waiting = ""; answer = "指令没有写进去，请再点一次"; ran = 0; return; } System.Threading.Thread.Sleep(20); }
     }
 
@@ -125,7 +142,8 @@ class Commands
             string key = t.Key, id = key.Substring(1);
             if (t.Value[0].IndexOf(search, StringComparison.CurrentCultureIgnoreCase) < 0 && !texts.IsEnglish(t.Key, search) && key != search && id != search) continue;
             if (++n > 20) break;
-            string give = "g " + key, place = key[0] == 'c' ? "spawn 5.100." + id : key[0] == 't' ? "spawn 5.350." + id : key[0] == 'k' ? "spawn 5.300." + id : null, take = key[0] == 'c' || key[0] == 't' ? "r " + key : null;
+            string give = "g " + key, place = key[0] == 'c' ? "spawn 5.100." + id : key[0] == 't' ? "spawn 5.350." + id : key[0] == 'k'
+                ? "spawn 5.300." + id : null, take = key[0] == 'c' || key[0] == 't' ? "r " + key : null;
             p.Add(t.Value[0], "", (key[0] == 'c' ? "道具 " : key[0] == 't' ? "饰品 " : key[0] == 'k' ? "卡牌 " : "胶囊 ") + id + (rank(key) == "" ? "" : " · " + rank(key)));
             List<string> names = new List<string>(), what = new List<string>(); names.Add("给我"); what.Add(give);
             if (place != null) { names.Add("放在房间里"); what.Add(place); } if (take != null) { names.Add("拿走"); what.Add(take); }
@@ -136,10 +154,12 @@ class Commands
 
     // Every command the game knows, apart from those that only help its makers.
     static readonly string[][] All = {
-        new[] { "道具", "giveitem（g）c编号=给道具。t 是饰品，k 是卡牌，p 是胶囊，也可以写英文名", "g T编号=给金色饰品", "remove（r）c编号=拿走道具或饰品，r * 拿走全部", "giveitem2、remove2（g2、r2）=对以扫给或拿走", "combo 道具池.数量=从道具池随机给几个道具", "listcollectibles=列出身上的道具", "costumetest 数量=随机换几件外观" },
+        new[] { "道具", "giveitem（g）c编号=给道具。t 是饰品，k 是卡牌，p 是胶囊，也可以写英文名", "g T编号=给金色饰品", "remove（r）c编号=拿走道具或饰品，r * 拿走全部",
+            "giveitem2、remove2（g2、r2）=对以扫给或拿走", "combo 道具池.数量=从道具池随机给几个道具", "listcollectibles=列出身上的道具", "costumetest 数量=随机换几件外观" },
         new[] { "房间里", "spawn 类型.种类.编号=放任何东西，敌人也行，例如 spawn 5.100.1 是道具 1", "gridspawn 编号=在随机位置放石头、机关等", "restock=商店补货", "rewind=回到上一个房间，刚死时也能用", "delirious 编号=叫出精神错乱形态的头目" },
         new[] { "楼层和房间", "stage 编号=去某一层，后面加 a、b、c、d 是同一章的其他楼层。不存在的楼层会让游戏崩溃", "goto s.房间.编号=去特殊房间，例如 goto s.shop.1", "goto d.编号=去普通房间", "reseed=这一层换一张地图", "curse 编号=设定诅咒，把几个编号加起来就能同时有" },
-        new[] { "一局", "restart 编号=重新开始，写编号就换成那个角色", "addplayer 编号=加一个角色，由同一个玩家一起控制", "challenge 编号=进入挑战。没有的编号会让游戏崩溃", "seed 种子=用这个种子重新开始，要大写", "eggs=解锁全部彩蛋种子", "clearseeds=去掉这一局的彩蛋效果", "cutscene 编号=播放过场动画", "time=显示这一局的时间" },
+        new[] { "一局", "restart 编号=重新开始，写编号就换成那个角色", "addplayer 编号=加一个角色，由同一个玩家一起控制", "challenge 编号=进入挑战。没有的编号会让游戏崩溃", "seed 种子=用这个种子重新开始，要大写",
+            "eggs=解锁全部彩蛋种子", "clearseeds=去掉这一局的彩蛋效果", "cutscene 编号=播放过场动画", "time=显示这一局的时间" },
         new[] { "辅助", "debug 编号=作弊和显示信息的开关", "macro 名字=连着执行游戏里准备好的一组指令", "repeat 次数=重复上一条，太多次会卡住", "copy 数量=复制最近几条指令", "clear=清空控制台的文字", "playsfx 编号=播放音效" },
         new[] { "给做 mod 的人", "lua 代码（l）=执行一行 Lua", "luarun 文件=执行一个 Lua 文件", "luamod 文件夹=重新载入一个 mod", "luamem=显示 Lua 用了多少内存", "clearcache、reloadfx、reloadshaders、reloadwisps=重新载入资源" } };
 

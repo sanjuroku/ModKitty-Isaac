@@ -24,7 +24,9 @@ class Sight
         {
             if (k.Key[0] == '!') continue; Add(k.Key, k.Value); if (k.Key[0] != '-' || k.Key.StartsWith("-card") || k.Key.StartsWith("-rune")) continue;
             // Items can take the colour out of tears.
-            byte[] grey = (byte[])k.Value.Clone(); for (int i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = (byte)((grey[i] + grey[i + 1] * 2 + grey[i + 2]) / 4); Add(k.Key, grey);
+            byte[] grey = (byte[])k.Value.Clone();
+            for (int i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = (byte)((grey[i] + grey[i + 1] * 2 + grey[i + 2]) / 4);
+            Add(k.Key, grey);
         }
         if (mods != "") foreach (string mod in Directory.GetDirectories(mods)) if (!File.Exists(Path.Combine(mod, "disable.it"))) AddMod(mod);
     }
@@ -36,14 +38,17 @@ class Sight
             string folder = Path.Combine(part, @"gfx\items", kind); if (!Directory.Exists(folder)) continue;
             foreach (string f in Directory.GetFiles(folder, "*.png"))
             {
-                Match m = Regex.Match(Path.GetFileName(f), @"^(?:collectibles|trinket)_(\d+)_", RegexOptions.IgnoreCase); string key = kind.Substring(0, 1) + (m.Success ? int.Parse(m.Groups[1].Value) : 0);
+                Match m = Regex.Match(Path.GetFileName(f), @"^(?:collectibles|trinket)_(\d+)_", RegexOptions.IgnoreCase);
+                string key = kind.Substring(0, 1) + (m.Success ? int.Parse(m.Groups[1].Value) : 0);
                 if (icons.Exists(delegate(Icon a) { return a.Key == key; })) using (Bitmap b = new Bitmap(f)) AddPart(key, b, 0, 0);
             }
         }
         // The mod "Animated Items" puts a moving picture in the place of many items. The numbers behind the names stand in a script of the game.
         string main = Path.Combine(mod, "main.lua"), names = Path.Combine(mod, @"..\..\resources\scripts\enums.lua"), text = File.Exists(main) ? File.ReadAllText(main) : "";
         if (!text.Contains("AnimatedPedestal") || !File.Exists(names)) return;
-        Dictionary<string, string> ids = new Dictionary<string, string>(); foreach (Match m in Regex.Matches(File.ReadAllText(names), @"(COLLECTIBLE_\w+)\s*=\s*(\d+)")) ids[m.Groups[1].Value] = "c" + m.Groups[2].Value;
+        Dictionary<string, string> ids = new Dictionary<string, string>();
+        foreach (Match m in Regex.Matches(File.ReadAllText(names), @"(COLLECTIBLE_\w+)\s*=\s*(\d+)"))
+            ids[m.Groups[1].Value] = "c" + m.Groups[2].Value;
         foreach (Match m in Regex.Matches(text, @"(?m)^animationfiles\[CollectibleType\.(\w+)\]\s*=\s*""([^""]+)"""))
         {
             string key, file = Path.Combine(mod, @"resources\gfx", m.Groups[2].Value); if (!ids.TryGetValue(m.Groups[1].Value, out key) || !File.Exists(file)) continue;
@@ -51,7 +56,13 @@ class Sight
             string picture = Path.Combine(mod, @"resources\gfx", sheet.Groups[1].Value); if (!File.Exists(picture)) continue;
             // The pictures that stay the longest are enough; the others are close to them.
             Dictionary<string, int> time = new Dictionary<string, int>();
-            foreach (Match f in Regex.Matches(how, @"XCrop=""(\d+)"" YCrop=""(\d+)"" Width=""32"" Height=""32""[^>]*? Delay=""(\d+)""")) { string at = f.Groups[1].Value + " " + f.Groups[2].Value; int t; time.TryGetValue(at, out t); time[at] = t + int.Parse(f.Groups[3].Value); }
+            foreach (Match f in Regex.Matches(how, @"XCrop=""(\d+)"" YCrop=""(\d+)"" Width=""32"" Height=""32""[^>]*? Delay=""(\d+)"""))
+            {
+                string at = f.Groups[1].Value + " " + f.Groups[2].Value;
+                int t;
+                time.TryGetValue(at, out t);
+                time[at] = t + int.Parse(f.Groups[3].Value);
+            }
             List<string> all = new List<string>(time.Keys); all.Sort(delegate(string p, string q) { return time[q].CompareTo(time[p]); });
             using (Bitmap b = new Bitmap(picture)) for (int i = 0; i < all.Count && i < Frames; i++) { string[] at = all[i].Split(' '); AddPart(key, b, int.Parse(at[0]), int.Parse(at[1])); }
         }
@@ -74,7 +85,14 @@ class Sight
         Icon a = new Icon(); a.Key = key; a.X = x.ToArray(); a.Y = y.ToArray(); a.V = v.ToArray();
         a.Mean = new double[3]; for (int i = 0; i < a.V.Length; i++) a.Mean[i % 3] += a.V[i] * 3.0 / a.V.Length;
         for (int i = 0; i < a.V.Length; i++) a.Size += Math.Pow(a.V[i] - a.Mean[i % 3], 2); a.Size = Math.Sqrt(a.Size);
-        int left = Side, right = 0, top = Side, bottom = 0; for (int i = 0; i < a.X.Length; i++) { left = Math.Min(left, a.X[i]); right = Math.Max(right, a.X[i]); top = Math.Min(top, a.Y[i]); bottom = Math.Max(bottom, a.Y[i]); }
+        int left = Side, right = 0, top = Side, bottom = 0;
+        for (int i = 0; i < a.X.Length; i++)
+        {
+            left = Math.Min(left, a.X[i]);
+            right = Math.Max(right, a.X[i]);
+            top = Math.Min(top, a.Y[i]);
+            bottom = Math.Max(bottom, a.Y[i]);
+        }
         a.MidX = (left + right) / 2; a.MidY = (top + bottom) / 2;
         if (key[0] == '-') { shots.Add(a); return; }
         Outline(a, b);
@@ -148,7 +166,12 @@ class Sight
     static bool Paused(byte[] b, int w, int h)
     {
         int paper = 0, all = 0;
-        for (int y = h * 70 / 100; y < h * 95 / 100; y++) for (int x = w * 42 / 100, p = (y * w + x) * 3; x < w * 68 / 100; x++, p += 3) { all++; if (Math.Abs(b[p] - 156) < 12 && Math.Abs(b[p + 1] - 180) < 12 && Math.Abs(b[p + 2] - 199) < 12) paper++; }
+        for (int y = h * 70 / 100; y < h * 95 / 100; y++)
+            for (int x = w * 42 / 100, p = (y * w + x) * 3; x < w * 68 / 100; x++, p += 3)
+            {
+                all++;
+                if (Math.Abs(b[p] - 156) < 12 && Math.Abs(b[p + 1] - 180) < 12 && Math.Abs(b[p + 2] - 199) < 12) paper++;
+            }
         return paper * 100 > all * 28;
     }
 
@@ -156,10 +179,16 @@ class Sight
     // "area" is in parts of the picture; "least" is how much an icon must look like the picture, 1 is the same.
     public List<Seen> Find(Bitmap from, double scale, RectangleF part, double least, int threads)
     {
-        Picture pic = new Picture(from); int w = (int)(pic.W / scale), h = (int)(pic.H / scale); byte[] b = new byte[w * h * 3]; pic.Shrink(b, w, h, scale, scale, 0, 0, true); if (Paused(b, w, h)) return null;
+        Picture pic = new Picture(from);
+        int w = (int)(pic.W / scale), h = (int)(pic.H / scale);
+        byte[] b = new byte[w * h * 3];
+        pic.Shrink(b, w, h, scale, scale, 0, 0, true);
+        if (Paused(b, w, h)) return null;
         int[] light = new int[w * h]; for (int i = 0; i < light.Length; i++) light[i] = b[i * 3] + b[i * 3 + 1] * 2 + b[i * 3 + 2];
         Light = light; Width = w;
-        Rectangle area = new Rectangle((int)(part.X * w), (int)(part.Y * h), (int)(part.Width * w), (int)(part.Height * h)); area.Intersect(new Rectangle(0, 0, w - Side, h - Side)); List<Seen> all = new List<Seen>();
+        Rectangle area = new Rectangle((int)(part.X * w), (int)(part.Y * h), (int)(part.Width * w), (int)(part.Height * h));
+        area.Intersect(new Rectangle(0, 0, w - Side, h - Side));
+        List<Seen> all = new List<Seen>();
         ParallelOptions o = new ParallelOptions(); o.MaxDegreeOfParallelism = threads;
         Parallel.ForEach(icons, o, delegate(Icon a)
         {
@@ -202,7 +231,13 @@ class Sight
             pic.Shrink(near, W, W, scale, scale, (s.X + a.MidX - t.MidX) * scale, (s.Y + a.MidY - t.MidY) * scale, false); if (Alike(t, at, near, 0) < 0.75) continue;
             // Half points first, then quarters around the best place.
             double most = 0, mx = 0, my = 0, ms = 1;
-            foreach (double size in Sizes) for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) { double m = ShotAt(pic, scale, a, s, t, at, near, size, dx / 2.0, dy / 2.0); if (m > most) { most = m; mx = dx / 2.0; my = dy / 2.0; ms = size; } }
+            foreach (double size in Sizes)
+                for (int dy = -3; dy <= 3; dy++)
+                    for (int dx = -3; dx <= 3; dx++)
+                    {
+                        double m = ShotAt(pic, scale, a, s, t, at, near, size, dx / 2.0, dy / 2.0);
+                        if (m > most) { most = m; mx = dx / 2.0; my = dy / 2.0; ms = size; }
+                    }
             for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) most = Math.Max(most, ShotAt(pic, scale, a, s, t, at, near, ms, mx + dx / 4.0, my + dy / 4.0));
             if (most >= s.Match) return true;
         }
@@ -222,7 +257,15 @@ class Sight
     static double Alike(Icon a, int[] at, byte[] b, int p)
     {
         int s0 = 0, s1 = 0, s2 = 0, n = at.Length; long square = 0, both = 0; int[] v = a.V;
-        for (int i = 0, j = 0; i < n; i++, j += 3) { int q = (p + at[i]) * 3, x = b[q], y = b[q + 1], z = b[q + 2]; s0 += x; s1 += y; s2 += z; square += x * x + y * y + z * z; both += x * v[j] + y * v[j + 1] + z * v[j + 2]; }
+        for (int i = 0, j = 0; i < n; i++, j += 3)
+        {
+            int q = (p + at[i]) * 3, x = b[q], y = b[q + 1], z = b[q + 2];
+            s0 += x;
+            s1 += y;
+            s2 += z;
+            square += x * x + y * y + z * z;
+            both += x * v[j] + y * v[j + 1] + z * v[j + 2];
+        }
         double size = square - ((double)s0 * s0 + (double)s1 * s1 + (double)s2 * s2) / n;
         return size < n * 60 ? 0 : (both - s0 * a.Mean[0] - s1 * a.Mean[1] - s2 * a.Mean[2]) / (Math.Sqrt(size) * a.Size);
     }

@@ -168,10 +168,21 @@ class QuietForm : Form
     protected void StartPaint() { solid.Clear(); words.Clear(); glow = 9; }
     int glow;   // how wide the shadow is, by the smallest font
     protected void Solid(Graphics g, Action<Graphics> draw) { if (!Style.Now.Apart) draw(g); else solid.Add(delegate(Graphics o, Color back) { draw(o); }); }
-    protected void Words(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags flags) { Solid(g, delegate(Graphics o) { TextRenderer.DrawText(o, s, f, r, c, flags); }); if (!Style.Now.Apart) return; words.Add(solid[solid.Count - 1]); glow = Math.Min(glow, Math.Max(1, (int)Math.Round(f.Size * 0.11))); }
+    protected void Words(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags flags)
+    {
+        Solid(g, delegate(Graphics o) { TextRenderer.DrawText(o, s, f, r, c, flags); });
+        if (!Style.Now.Apart) return;
+        words.Add(solid[solid.Count - 1]);
+        glow = Math.Min(glow, Math.Max(1, (int)Math.Round(f.Size * 0.11)));
+    }
     protected void ShadowToo() { if (Style.Now.Apart) words.Add(solid[solid.Count - 1]); }   // for the picture painted just now
     // Something was painted over this place.
-    protected void Covered(Rectangle r) { if (!Style.Now.Apart) return; solid.Add(delegate(Graphics o, Color back) { using (SolidBrush b = new SolidBrush(back)) o.FillRectangle(b, r); }); words.Add(solid[solid.Count - 1]); }
+    protected void Covered(Rectangle r)
+    {
+        if (!Style.Now.Apart) return;
+        solid.Add(delegate(Graphics o, Color back) { using (SolidBrush b = new SolidBrush(back)) o.FillRectangle(b, r); });
+        words.Add(solid[solid.Count - 1]);
+    }
     public Bitmap SolidPicture() { return Letters.Picture(ClientSize, solid, Style.Now.Shadow ? words : null, glow); }
     protected void EndPaint()
     {
@@ -254,12 +265,14 @@ class QuietForm : Form
         int e = sizes ? Edge(p, wide, high) : 0; Rectangle now = Rectangle.Empty;
         if (e == 0) for (int i = buttons.Count - 1; i >= 0 && now.IsEmpty; i--) if (buttons[i].Key.Contains(p)) now = buttons[i].Key;
         if (now != hot) { hot = now; Invalidate(); }
-        Cursor = !now.IsEmpty ? now == TextField ? Cursors.IBeam : Cursors.Hand : e == 0 ? Cursors.Default : e == 5 || e == 10 ? Cursors.SizeNWSE : e == 6 || e == 9 ? Cursors.SizeNESW : e < 4 ? Cursors.SizeWE : Cursors.SizeNS;
+        Cursor = !now.IsEmpty ? now == TextField ? Cursors.IBeam : Cursors.Hand : e == 0 ? Cursors.Default : e == 5 || e == 10 ? Cursors.SizeNWSE
+            : e == 6 || e == 9 ? Cursors.SizeNESW : e < 4 ? Cursors.SizeWE : Cursors.SizeNS;
     }
     protected void PaintTarget(Graphics g, List<KeyValuePair<Rectangle, Action>> buttons)
     {
         // After scrolling there may be something else below the mouse.
-        if (!hot.IsEmpty && hot != TextField && buttons.Exists(delegate(KeyValuePair<Rectangle, Action> b) { return b.Key == hot; })) using (SolidBrush b = new SolidBrush(Color.FromArgb(28, Ink))) g.FillRectangle(b, hot);
+        if (!hot.IsEmpty && hot != TextField && buttons.Exists(delegate(KeyValuePair<Rectangle, Action> b) { return b.Key == hot; }))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(28, Ink))) g.FillRectangle(b, hot);
     }
     protected override void OnMouseLeave(EventArgs e) { if (!hot.IsEmpty) { hot = Rectangle.Empty; Invalidate(); } base.OnMouseLeave(e); }
     protected Rectangle DragEdge(Point p, Size least)
@@ -345,8 +358,6 @@ abstract class Guide
     public virtual string Extra { get { return null; } }
     public virtual bool ExtraOn { get { return false; } }
     public virtual void DoExtra() { }
-    // The right stick of a controller turns and scrolls the pages; only for games that do not use it themselves.
-    public virtual bool Pad { get { return false; } }
     // Called 20 times a second.
     public virtual void Poll(bool active, bool shown) { }
     public virtual void Close() { }
@@ -472,7 +483,8 @@ class Overlay : QuietForm
         p.Choose(new[] { "小", "标准", "大", "更大", "特大" }, Array.IndexOf(sizes, s.Size), delegate(int i) { ChangeStyle(delegate { s.Size = sizes[i]; }); });
         p.Heading(at, "大小", "");
         at = p.Rows.Count;
-        p.Choose(Array.ConvertAll(solid, delegate(int v) { return v == 100 ? "不透明" : v + "%"; }), Array.IndexOf(solid, (int)Math.Round(s.Shown * 100)), delegate(int i) { ChangeStyle(delegate { s.Opacity = solid[i]; }); });
+        p.Choose(Array.ConvertAll(solid, delegate(int v) { return v == 100 ? "不透明" : v + "%"; }),
+            Array.IndexOf(solid, (int)Math.Round(s.Shown * 100)), delegate(int i) { ChangeStyle(delegate { s.Opacity = solid[i]; }); });
         Row keep = p.Add("文字始终保持可见", "背景透明时，文字和图标不跟着变淡");
         keep.Key = ""; keep.Done = s.Text; keep.Click = delegate { ChangeStyle(delegate { s.Text = !s.Text; }); };
         Row shadow = p.Add("文字加阴影", "上面一项勾选时才有");
@@ -503,7 +515,11 @@ class Overlay : QuietForm
     int TabsEnd { get { return TabsAt + (guide.Tabs.Length > 1 ? S(30) : 0); } }
     int BodyTop { get { return notes.Folded ? S(62) : TabsEnd + S(CanSearch ? 42 : 6); } }
     int BodyBottom { get { return ClientSize.Height - (notes.Folded ? S(2) : BottomText == null ? S(6) : S(32)); } }
-    Size WantedSize() { return new Size(S(notes.Wide), notes.Folded ? S(62) + Math.Min(contentHeight == 0 ? 0 : contentHeight + S(2), Math.Min(S(notes.Tall), room) - S(62)) : tall > 0 ? tall : Math.Min(S(notes.Tall), room)); }
+    Size WantedSize()
+    {
+        return new Size(S(notes.Wide), notes.Folded ? S(62) + Math.Min(contentHeight == 0 ? 0 : contentHeight + S(2),
+            Math.Min(S(notes.Tall), room) - S(62)) : tall > 0 ? tall : Math.Min(S(notes.Tall), room));
+    }
 
     // Starts hidden; the timer decides when to show it.
     protected override void SetVisibleCore(bool value)
@@ -534,26 +550,11 @@ class Overlay : QuietForm
             showDown = v;
             WatchMouse(active && wanted, w);
             guide.Poll(active, active && wanted);
-            if (guide.Pad && active && wanted && Visible) Steer();
             Look();
             if (!active || !wanted) { if (Visible) Hide(); return; }
             Place(w);
         }
         catch (InvalidOperationException) { }   // the game is just ending
-    }
-
-    // Right stick: up and down scroll, left and right turn the page once until it is let go.
-    bool turned;
-    void Steer()
-    {
-        float x, y; if (!Stick.Read(out x, out y)) return;
-        if (Math.Abs(x) < 0.4f) turned = false;
-        if (Math.Abs(x) > 0.7f && Math.Abs(x) > Math.Abs(y))
-        {
-            if (turned || box.Focused) return; int n = guide.Tabs.Length; turned = true;
-            if (n > 1) { Turn(false, styling || notes.Folded ? tab : (tab + (x > 0 ? 1 : n - 1)) % n); notes.Set("tab", tab.ToString()); }
-        }
-        else if (Math.Abs(y) > 0.3f && !notes.Folded && Math.Abs(y) > Math.Abs(x)) ScrollTo(scroll - (int)(y * S(36)));
     }
 
     void Place(IntPtr w)
@@ -579,14 +580,16 @@ class Overlay : QuietForm
         Build();
     }
 
+    int misses;
     void Look()
     {
         if (DateTime.UtcNow < nextLook || DateTime.UtcNow < retryAt) return;
         nextLook = DateTime.UtcNow.AddSeconds(0.4);
-        try { if (guide.Look()) Build(); }
+        try { if (guide.Look()) Build(); misses = 0; }
         catch (Exception e)
         {
             if (!Host.IsReadError(e)) throw;
+            if (!Errors.IsExpected(e) || ++misses == 3) Errors.Report("reading the progress failed", e);   // a busy file is normal once or twice
             retryAt = DateTime.UtcNow.AddSeconds(2);   // the game may still be writing
         }
     }
@@ -654,7 +657,14 @@ class Overlay : QuietForm
                 using (GraphicsPath path = Rounded(at, S(8)))
                 {
                     if (on || look != null) using (SolidBrush b = new SolidBrush(look != null ? look[0] : Marked)) g.FillPath(b, path);
-                    if (on) Solid(g, delegate(Graphics o) { o.SmoothingMode = SmoothingMode.AntiAlias; using (GraphicsPath edge = Rounded(at, S(8))) using (Pen p = new Pen(look != null ? Ink : Faint, look != null ? Math.Max(2, S(2)) : 1)) o.DrawPath(p, edge); o.SmoothingMode = SmoothingMode.Default; });
+                    if (on)
+                        Solid(g, delegate(Graphics o)
+                        {
+                            o.SmoothingMode = SmoothingMode.AntiAlias;
+                            using (GraphicsPath edge = Rounded(at, S(8)))
+                                using (Pen p = new Pen(look != null ? Ink : Faint, look != null ? Math.Max(2, S(2)) : 1)) o.DrawPath(p, edge);
+                            o.SmoothingMode = SmoothingMode.Default;
+                        });
                     else using (Pen p = new Pen(Line)) g.DrawPath(p, path);
                 }
                 g.SmoothingMode = SmoothingMode.Default;
@@ -671,7 +681,9 @@ class Overlay : QuietForm
                 Rectangle at = new Rectangle(x + S(4), top + y + (high - side) / 2, side, side); bool over = hint != null && hint == r.Hint;
                 g.SmoothingMode = SmoothingMode.AntiAlias; using (Pen p = new Pen(over ? Ink : Faint)) g.DrawEllipse(p, at); g.SmoothingMode = SmoothingMode.Default;
                 Words(g, "?", small, at, over ? Ink : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                Rectangle seen = Rectangle.Intersect(Rectangle.Inflate(at, S(4), S(4)), new Rectangle(0, BodyTop + covered, ClientSize.Width, BodyBottom - BodyTop - covered)); if (seen.Height > 0) hints.Add(new KeyValuePair<Rectangle, string>(seen, r.Hint));
+                Rectangle seen = Rectangle.Intersect(Rectangle.Inflate(at, S(4), S(4)),
+                    new Rectangle(0, BodyTop + covered, ClientSize.Width, BodyBottom - BodyTop - covered));
+                if (seen.Height > 0) hints.Add(new KeyValuePair<Rectangle, string>(seen, r.Hint));
             }
         }
         return y + high + S(4);
@@ -786,7 +798,11 @@ class Overlay : QuietForm
                     delegate { Turn(false, n); notes.Set("tab", "" + n); });
             }
             // The colour of the chosen tab fades with the background.
-            if (Style.Now.Apart && tabs.Length > 1 && !styling) { Rectangle under = new Rectangle(tab * tw + S(8), TabsEnd - S(3), tw - S(16), S(2)); Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Ink)) o.FillRectangle(b, under); }); }
+            if (Style.Now.Apart && tabs.Length > 1 && !styling)
+            {
+                Rectangle under = new Rectangle(tab * tw + S(8), TabsEnd - S(3), tw - S(16), S(2));
+                Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Ink)) o.FillRectangle(b, under); });
+            }
             string toggle = BottomText, extra = styling ? null : guide.Extra;
             using (Pen p = new Pen(Line))
             {
@@ -799,14 +815,25 @@ class Overlay : QuietForm
                 using (GraphicsPath path = Rounded(new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28)), S(8))) using (Pen p = new Pen(box.Focused ? Ink : Faint)) g.DrawPath(p, path);
                 g.SmoothingMode = SmoothingMode.Default;
                 Rectangle field = TextField = new Rectangle(S(10), TabsEnd + S(8), w - S(24), S(28));
-                if (box.Visible) { if (TextRenderer.MeasureText(box.Text, text, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width < box.Width) Words(g, box.Text, text, box.Bounds, Ink, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); }
+                if (box.Visible)
+                {
+                    if (TextRenderer.MeasureText(box.Text, text, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width < box.Width)
+                        Words(g, box.Text, text, box.Bounds, Ink, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                }
                 else Words(g, guide.SearchHint(tab), text, new Rectangle(S(16), field.Y, field.Width - S(12), field.Height), Faint, one);
                 buttons.Add(new KeyValuePair<Rectangle, Action>(field, delegate { StartTyping(); Invalidate(); }));
                 if (box.Text != "") Button(g, new Rectangle(w - S(38), TabsEnd + S(8), S(24), S(28)), "×", text, Faint, Color.Empty, delegate { box.Text = ""; });
             }
             int half = extra == null ? w : w / 2;
-            if (toggle != null) Button(g, new Rectangle(0, BodyBottom + 1, half, h - BodyBottom - 1), toggle, small, Ink, Color.Empty, delegate { if (changed != null) { Hide(); return; } if (styling) Turn(false, tab); else { notes.All = !notes.All; notes.Save(); Build(); } });
-            if (toggle != null && extra != null) Button(g, new Rectangle(half, BodyBottom + 1, w - half, h - BodyBottom - 1), extra, small, guide.ExtraOn ? Warn : Ink, Color.Empty, delegate { guide.DoExtra(); Invalidate(); });
+            if (toggle != null)
+                Button(g, new Rectangle(0, BodyBottom + 1, half, h - BodyBottom - 1), toggle, small, Ink, Color.Empty, delegate
+                {
+                    if (changed != null) { Hide(); return; }
+                    if (styling) Turn(false, tab); else { notes.All = !notes.All; notes.Save(); Build(); }
+                });
+            if (toggle != null && extra != null)
+                Button(g, new Rectangle(half, BodyBottom + 1, w - half, h - BodyBottom - 1), extra, small, guide.ExtraOn ? Warn : Ink, Color.Empty,
+                    delegate { guide.DoExtra(); Invalidate(); });
         }
         PaintTarget(g, buttons); PaintHint(g);
         using (Pen p = new Pen(Head)) g.DrawRectangle(p, 0, 0, w - 1, h - 1);
@@ -864,7 +891,11 @@ class Overlay : QuietForm
         Covered(new Rectangle(0, Top0, w, BodyTop - Top0)); Covered(new Rectangle(0, BodyBottom, w, ClientSize.Height - BodyBottom));
         if (contentHeight > view)
             using (SolidBrush b = new SolidBrush(Color.FromArgb(barDrag ? 200 : 110, Faint))) g.FillRectangle(b, w - S(8), BodyTop + BarAt(view), S(5), BarSize(view));
-        if (contentHeight > view) { Rectangle bar = new Rectangle(w - S(8), BodyTop + BarAt(view), S(5), BarSize(view)); if (Style.Now.Apart) Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Faint)) o.FillRectangle(b, bar); }); }
+        if (contentHeight > view)
+        {
+            Rectangle bar = new Rectangle(w - S(8), BodyTop + BarAt(view), S(5), BarSize(view));
+            if (Style.Now.Apart) Solid(g, delegate(Graphics o) { using (SolidBrush b = new SolidBrush(Faint)) o.FillRectangle(b, bar); });
+        }
     }
     int BarSize(int view) { return Math.Max(S(24), (int)((long)view * view / contentHeight)); }
     int BarAt(int view) { return (int)((long)(view - BarSize(view)) * scroll / Math.Max(1, contentHeight - view)); }

@@ -26,14 +26,63 @@ class Watch
     public Watch(Process game, Icons icons, string picture, string mods) { this.game = game; this.icons = icons; this.picture = picture; this.mods = mods; }
 
     // The game draws in whole steps in a large window. Measured in pictures from 720 to 2160 points high.
-    static double Scale(int height) { double s = Math.Floor(height / 249.0 + 0.02); return s < 3 ? height / 270.0 : s; }
+    // A small window can have a whole step or one between: 583 points high was drawn at 2, not at 2.16.
+    static double[] Scales(int height)
+    {
+        double whole = Math.Floor(height / 249.0 + 0.02);
+        double between = height / 270.0;
+        if (whole >= 3 || Math.Abs(whole - between) < 0.01) return new[] { whole };
+        return new[] { between, whole };
+    }
+
+    // A new size of the window or other items, not every look.
+    static string told = "";
+    static int looks;
+    static void Tell(Bitmap picture, List<Seen> found)
+    {
+        List<string> keys = found.ConvertAll(delegate(Seen x) { return x.Key; });
+        keys.Sort();
+        string now = picture.Width + " x " + picture.Height + " " + string.Join(" ", keys.ToArray());
+        if (now == told || ++looks > 40) return;   // leaves room in the log for the rest
+        told = now;
+        string text = "screen " + picture.Width + " x " + picture.Height + ", scales";
+        foreach (double scale in Scales(picture.Height)) text += " " + scale.ToString("0.00");
+        text += "; sees";
+        foreach (Seen x in found) text += " " + x.Key + " (" + x.Match.ToString("0.000") + ")";
+        Trace.Write(text + (found.Count == 0 ? " nothing" : ""));
+    }
+
+    // Everything found at the scale whose best icon fits best; the other scale is wrong for the whole picture.
+    static List<Seen> Best(Sight sight, Bitmap picture)
+    {
+        // Without the hearts, the map and the things in hand along the border.
+        RectangleF area = new RectangleF(0.1f, 0.12f, 0.8f, 0.76f);
+        List<Seen> best = null;
+        double most = -1;
+        int[] light = null;
+        int width = 0;
+        foreach (double scale in Scales(picture.Height))
+        {
+            List<Seen> found = sight.Find(picture, scale, area, 0.92, 2);
+            if (found == null) return null;   // paused
+            double match = found.Count == 0 ? 0 : found[0].Match;   // the best one comes first
+            if (match <= most) continue;
+            best = found;
+            most = match;
+            light = sight.Light;
+            width = sight.Width;
+        }
+        sight.Light = light;
+        sight.Width = width;
+        Tell(picture, best);
+        return best;
+    }
 
     List<Seen> See(IntPtr window)
     {
         if (sight == null) sight = new Sight(icons.All(), modsOff ? "" : mods);
         using (Bitmap b = window == IntPtr.Zero ? new Bitmap(picture) : Take(window))
-            // Without the hearts, the map and the things in hand along the border.
-            return b == null ? null : sight.Find(b, Scale(b.Height), new RectangleF(0.1f, 0.12f, 0.8f, 0.76f), 0.92, 2);
+            return b == null ? null : Best(sight, b);
     }
     static Bitmap Take(IntPtr window)
     {

@@ -81,10 +81,18 @@ class Icons
             string start = Path.Combine(other ?? "", @"resources\gfx\eid_cardspills"); if (other == null || !File.Exists(start + ".anm2") || !File.Exists(start + ".png")) return null;
             if (sheet == null)
             {
-                foreach (string part in Regex.Split(File.ReadAllText(start + ".anm2"), "<Animation Name=\"")) { List<Rectangle> l = places[part.Substring(0, Math.Max(0, part.IndexOf('"')))] = new List<Rectangle>(); foreach (Match m in Regex.Matches(part, @"XCrop=""(\d+)"" YCrop=""(\d+)"" Width=""(\d+)"" Height=""(\d+)""")) l.Add(new Rectangle(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value))); }
+                foreach (string part in Regex.Split(File.ReadAllText(start + ".anm2"), "<Animation Name=\""))
+                {
+                    List<Rectangle> l = places[part.Substring(0, Math.Max(0, part.IndexOf('"')))] = new List<Rectangle>();
+                    foreach (Match m in Regex.Matches(part, @"XCrop=""(\d+)"" YCrop=""(\d+)"" Width=""(\d+)"" Height=""(\d+)"""))
+                        l.Add(new Rectangle(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value),
+                            int.Parse(m.Groups[4].Value)));
+                }
                 using (Bitmap p = new Bitmap(start + ".png")) sheet = new Bitmap(p);   // a copy: the file would stay locked
             }
-            List<Rectangle> all; int n = key[0] == 'p' ? 0 : int.Parse(key.Substring(1)) - 1; if (!places.TryGetValue(key[0] == 'k' ? "Cards" : "Pills", out all) || n < 0 || n >= all.Count) return null;
+            List<Rectangle> all;
+            int n = key[0] == 'p' ? 0 : int.Parse(key.Substring(1)) - 1;
+            if (!places.TryGetValue(key[0] == 'k' ? "Cards" : "Pills", out all) || n < 0 || n >= all.Count) return null;
             Rectangle r = all[n]; int side = Math.Max(24, Math.Max(r.Width, r.Height)); Bitmap b = new Bitmap(side, side, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(b)) g.DrawImage(sheet, new Rectangle((side - r.Width) / 2, (side - r.Height) / 2, r.Width, r.Height), r, GraphicsUnit.Pixel);
             return b;
@@ -102,7 +110,20 @@ class Icons
     {
         Image i; if (images.TryGetValue(key, out i)) return i;
         if ("kpq".IndexOf(key[0]) >= 0) { i = Small(key); if (i != null || key[0] != 'k') return images[key] = i; }
-        if (Pictures != null) { string file = Pictures(key); if (file != "") { try { using (Bitmap p = new Bitmap(file)) return images[key] = p.Clone(new Rectangle(0, 0, Math.Min(Side, p.Width), Math.Min(Side, p.Height)), PixelFormat.Format32bppArgb); } catch (Exception e) { Host.Log("no picture of " + key + ": " + e.Message); return images[key] = null; } } }
+        if (Pictures != null)
+        {
+            string file = Pictures(key);
+            if (file != "")
+            {
+                try
+                {
+                    using (Bitmap p = new Bitmap(file))
+                        return images[key] = p.Clone(new Rectangle(0, 0, Math.Min(Side, p.Width), Math.Min(Side, p.Height)),
+                            PixelFormat.Format32bppArgb);
+                }
+                catch (Exception e) { Host.Log("no picture of " + key + ": " + e.Message); return images[key] = null; }
+            }
+        }
         if (Busy || !Ready) return null;
         byte[] b; if (!All().TryGetValue(key, out b)) return images[key] = null;
         Bitmap m = new Bitmap(Side, Side, PixelFormat.Format32bppArgb); BitmapData d = m.LockBits(new Rectangle(0, 0, Side, Side), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
@@ -122,12 +143,17 @@ class Icons
     {
         if (!Old || !CanMake) return;
         SortedDictionary<string, byte[]> found = new SortedDictionary<string, byte[]>(StringComparer.Ordinal); List<string> names = new List<string>();
-        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt"))) if (Key(line) != null || Sheet(line) != null || Shots(line) != null || Array.IndexOf(Lists, line.Trim()) >= 0) names.Add(line.Trim());
+        foreach (string line in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Tool), "filelist.txt")))
+            if (Key(line) != null || Sheet(line) != null || Shots(line) != null || Array.IndexOf(Lists, line.Trim()) >= 0) names.Add(line.Trim());
         WithTool(names, found);
         if (found.Count < 500) throw new InvalidDataException("only " + found.Count + " icons found in the game");
         using (MemoryStream m = new MemoryStream())
         {
-            using (BinaryWriter w = new BinaryWriter(new GZipStream(m, CompressionMode.Compress))) { w.Write(found.Count); foreach (KeyValuePair<string, byte[]> k in found) { w.Write(k.Key); w.Write(k.Value); } }
+            using (BinaryWriter w = new BinaryWriter(new GZipStream(m, CompressionMode.Compress)))
+            {
+                w.Write(found.Count);
+                foreach (KeyValuePair<string, byte[]> k in found) { w.Write(k.Key); w.Write(k.Value); }
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file + ".new", m.ToArray());
             lock (images) { if (File.Exists(file)) File.Delete(file); File.Move(file + ".new", file); }
         }
@@ -136,7 +162,9 @@ class Icons
 
     static string Key(string name)
     {
-        Match m = Regex.Match(name, @"^resources/gfx/items/(collectibles/collectibles|trinkets/trinket)_(\d+)_[^/]*\.png\s*$", RegexOptions.IgnoreCase); return m.Success ? m.Groups[1].Value.Substring(0, 1).ToLowerInvariant() + int.Parse(m.Groups[2].Value) : null;
+        Match m = Regex.Match(name, @"^resources/gfx/items/(collectibles/collectibles|trinkets/trinket)_(\d+)_[^/]*\.png\s*$",
+            RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups[1].Value.Substring(0, 1).ToLowerInvariant() + int.Parse(m.Groups[2].Value) : null;
     }
     // The cards that look like no other one on the ground: number of the card, column and row in the sheet. All tarot cards, for example, look the same.
     static readonly int[] Cards = { 43, 0, 3, 45, 1, 2, 47, 2, 0, 49, 0, 1, 50, 1, 1, 51, 1, 3, 78, 2, 2, 80, 3, 0 }, Runes = { 41, 2, 4, 55, 3, 4 };
@@ -152,13 +180,28 @@ class Icons
     // Tears and the shots of enemies, 32 x 32 each. Some look like an item; these pictures tell them apart. Their keys start with "-".
     static string Shots(string name)
     {
-        Match m = Regex.Match(name, @"^resources/gfx/(bulletatlas|hushbullets|puke_bullets|tears_multidimensional)\.png\s*$", RegexOptions.IgnoreCase); return m.Success ? "-" + m.Groups[1].Value.ToLowerInvariant() : null;
+        Match m = Regex.Match(name, @"^resources/gfx/(bulletatlas|hushbullets|puke_bullets|tears_multidimensional)\.png\s*$",
+            RegexOptions.IgnoreCase);
+        return m.Success ? "-" + m.Groups[1].Value.ToLowerInvariant() : null;
     }
     static void Add(string name, Stream picture, SortedDictionary<string, byte[]> to)
     {
         int[] sheet = Sheet(name); string shots = Shots(name);
-        using (Bitmap b = new Bitmap(picture)) if (shots != null) { for (int y = 0; y < 8 && (y + 1) * Side <= b.Height; y++) for (int x = 0; x < 8 && (x + 1) * Side <= b.Width; x++) to[shots + " " + x + " " + y] = Read(b, x * Side, y * Side); }
-        else if (sheet != null) { for (int i = 0; i < sheet.Length; i += 3) if ((sheet[i + 1] + 1) * Side <= b.Width && (sheet[i + 2] + 1) * Side <= b.Height) to["k" + sheet[i]] = Read(b, sheet[i + 1] * Side, sheet[i + 2] * Side); int[] same = sheet == Cards ? Backs : sheet == Runes ? Common : new int[0]; for (int i = 0; i < same.Length; i += 2) to[(sheet == Cards ? "-card " : "-rune ") + same[i] + " " + same[i + 1]] = Read(b, same[i] * Side, same[i + 1] * Side); }
+        using (Bitmap b = new Bitmap(picture))
+            if (shots != null)
+            {
+                for (int y = 0; y < 8 && (y + 1) * Side <= b.Height; y++)
+                    for (int x = 0; x < 8 && (x + 1) * Side <= b.Width; x++) to[shots + " " + x + " " + y] = Read(b, x * Side, y * Side);
+            }
+        else if (sheet != null)
+        {
+            for (int i = 0; i < sheet.Length; i += 3)
+                if ((sheet[i + 1] + 1) * Side <= b.Width && (sheet[i + 2] + 1) * Side <= b.Height)
+                    to["k" + sheet[i]] = Read(b, sheet[i + 1] * Side, sheet[i + 2] * Side);
+            int[] same = sheet == Cards ? Backs : sheet == Runes ? Common : new int[0];
+            for (int i = 0; i < same.Length; i += 2)
+                to[(sheet == Cards ? "-card " : "-rune ") + same[i] + " " + same[i + 1]] = Read(b, same[i] * Side, same[i + 1] * Side);
+        }
         else if (b.Width >= Side && b.Height >= Side) to[Key(name)] = Read(b, 0, 0);
     }
 
@@ -174,17 +217,29 @@ class Icons
             if (!Directory.Exists(link)) throw new IOException("no link to the game's packs");
             Run(Path.Combine(work, "ResourceExtractor.exe"), ". out", work, 120000);
             byte[] count = to[Numbers] = new byte[Side * Side * 4];
-            foreach (string n in names) { string f = Path.Combine(work, "out", n.Replace('/', '\\')); if (!File.Exists(f)) continue; if (Array.IndexOf(Lists, n) >= 0) Count(File.ReadAllText(f), count); else using (FileStream picture = File.OpenRead(f)) Add(n, picture, to); }
+            foreach (string n in names)
+            {
+                string f = Path.Combine(work, "out", n.Replace('/', '\\'));
+                if (!File.Exists(f)) continue;
+                if (Array.IndexOf(Lists, n) >= 0) Count(File.ReadAllText(f), count);
+                else using (FileStream picture = File.OpenRead(f)) Add(n, picture, to);
+            }
         }
         finally
         {
             // The link first and by itself, so that nothing behind it can be touched.
-            try { if (Directory.Exists(link)) Directory.Delete(link, false); if (!Directory.Exists(link)) Directory.Delete(work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (Directory.Exists(link)) Directory.Delete(link, false); if (!Directory.Exists(link)) Directory.Delete(work, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
     static void Run(string program, string arguments, string folder, int most)
     {
-        ProcessStartInfo s = new ProcessStartInfo(program, arguments); s.WorkingDirectory = folder; s.UseShellExecute = false; s.CreateNoWindow = true; s.RedirectStandardInput = s.RedirectStandardOutput = true;
+        ProcessStartInfo s = new ProcessStartInfo(program, arguments);
+        s.WorkingDirectory = folder;
+        s.UseShellExecute = false;
+        s.CreateNoWindow = true;
+        s.RedirectStandardInput = s.RedirectStandardOutput = true;
         using (Process p = Process.Start(s))
         {
             p.OutputDataReceived += delegate { }; p.BeginOutputReadLine();   // or it would wait for a reader

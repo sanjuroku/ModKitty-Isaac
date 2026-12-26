@@ -46,13 +46,7 @@ class Host
         return (Dictionary<string, object>)j.DeserializeObject(text);
     }
 
-    // Adds a line to ModKitty's log. A mod that runs from another folder has none.
-    public static void Log(string text)
-    {
-        string here = AppDomain.CurrentDomain.BaseDirectory, file = Path.GetFullPath(Path.Combine(here, @"..\..\data\log.txt"));
-        try { if (File.Exists(file)) File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + Path.GetFileName(here.TrimEnd('\\')) + ": " + text + "\r\n"); }
-        catch (IOException) { } catch (UnauthorizedAccessException) { }
-    }
+    public static void Log(string text) { Errors.Log(text); }
 
     // Written beside the old file first, so that there is always a complete one. Another program may be reading the file for a moment;
     // when it stays busy, what is in memory is written with the next change.
@@ -86,7 +80,8 @@ class Host
     // "names": the processes of the game; "make" reads the game's data and may refuse with an InvalidDataException.
     // "fits": for process names that other games have too; waits a little for the game to load what is looked for.
     public static int Run(string[] args, string id, string[] names, Func<Host, Guide> make) { return Run(args, id, names, make, null); }
-    public static int Run(string[] args, string id, string[] names, Func<Host, Guide> make, Predicate<Process> fits)
+    public static int Run(string[] args, string id, string[] names, Func<Host, Guide> make, Predicate<Process> fits) { return Errors.Guarded(delegate { return Start(args, id, names, make, fits); }); }
+    static int Start(string[] args, string id, string[] names, Func<Host, Guide> make, Predicate<Process> fits)
     {
         Host h = new Host(args);
         // Before the first font: the text size is fixed from then on.
@@ -99,7 +94,6 @@ class Host
         if (shot) return h.Shot(make);
 
         string only = h.Option("process", "");   // the stand-in of a test
-        Stick.File = h.Option("stick", null);
         QuietForm.Unseen = only != "" && h.Number("unseen", 0) == 1;
         using (Mutex m = new Mutex(false, "ModKitty-" + id + only))
         {
@@ -124,7 +118,12 @@ class Host
                 h.Game = game;
                 guide = make(h);
             }
-            catch (Exception e) { if (IsReadError(e) || e is System.ComponentModel.Win32Exception) { Console.Error.WriteLine(e.Message); return Unsupported; } throw; }
+            catch (Exception e)
+            {
+                try { if (game.HasExited) return 0; } catch (System.ComponentModel.Win32Exception) { }
+                if (!Errors.IsExpected(e)) throw;
+                Errors.Report("this version of the game cannot be used", e); return Unsupported;
+            }
             guide.Notes = new Notes(notes);
             Process parent = null;
             try { if (h.Number("parent", 0) != 0) parent = Process.GetProcessById(h.Number("parent", 0)); } catch (ArgumentException) { return 0; }
@@ -141,12 +140,14 @@ class Host
         using (Graphics g = Graphics.FromImage(all)) using (Bitmap back = new Bitmap(game)) using (Bitmap solid = o.SolidPicture()) using (ImageAttributes a = new ImageAttributes())
         {
             g.DrawImage(back, new Rectangle(0, 0, back.Width, back.Height)); a.SetColorMatrix(new ColorMatrix { Matrix33 = (float)o.Opacity });
-            g.DrawImage(window, new Rectangle(Point.Empty, window.Size), 0, 0, window.Width, window.Height, GraphicsUnit.Pixel, a); if (Style.Now.Apart) g.DrawImage(solid, new Rectangle(Point.Empty, solid.Size));
+            g.DrawImage(window, new Rectangle(Point.Empty, window.Size), 0, 0, window.Width, window.Height, GraphicsUnit.Pixel, a);
+            if (Style.Now.Apart) g.DrawImage(solid, new Rectangle(Point.Empty, solid.Size));
         }
         return all;
     }
 
-    // --shot picture.png --game folder [--tab n] [--search text] [--notes file] [--style file] [--all 1] [--hint 1] [--folded 1] [--over game.png] [--pid n]: a picture and a text file of one page; tab -1 is the style page.
+    // --shot picture.png --game folder [--tab n] [--search text] [--notes file] [--style file] [--all 1] [--hint 1] [--folded 1] [--over game.png]
+    // [--pid n]: a picture and a text file of one page; tab -1 is the style page.
     int Shot(Func<Host, Guide> make)
     {
         GameFolder = Option("game", "");
@@ -158,7 +159,8 @@ class Host
         {
             o.ShowAll(Number("tab", 0), Option("search", ""));
             string file = Option("shot", "");
-            using (Bitmap b = new Bitmap(o.Width, o.Height)) { o.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); if (Number("hint", 0) == 1) { o.ShowFirstHint(); o.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); }
+            using (Bitmap b = new Bitmap(o.Width, o.Height)) { o.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size));
+                if (Number("hint", 0) == 1) { o.ShowFirstHint(); o.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); }
                 if (Option("over", "") != "") Over(o, b, Option("over", "")).Save(file); else b.Save(file); }
             File.WriteAllText(file + ".txt", o.AsText(), Encoding.UTF8);
         }

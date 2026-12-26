@@ -15,7 +15,9 @@ class Workshop
     // The game copies what Steam has downloaded into its "mods" folder at its next start. Until then the download itself is read.
     public static string Folder(string game)
     {
-        string mods = Path.Combine(game, "mods"); foreach (string f in Directory.Exists(mods) ? Directory.GetDirectories(mods, "external item descriptions*") : new string[0]) if (Complete(f)) return f;
+        string mods = Path.Combine(game, "mods");
+        foreach (string f in Directory.Exists(mods) ? Directory.GetDirectories(mods, "external item descriptions*") : new string[0])
+            if (Complete(f)) return f;
         string steam = Path.GetFullPath(Path.Combine(game, @"..\..\workshop\content", App, Item)); return Complete(steam) ? steam : "";
     }
     static bool Complete(string f) { return File.Exists(Path.Combine(f, @"descriptions\ab+\zh_cn.lua")); }

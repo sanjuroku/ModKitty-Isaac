@@ -29,7 +29,12 @@ class IsaacGuide : Guide
 
     ItemTexts texts;
     Achievements achievements;
-    readonly string dataFolder, saveFolder, wiki;
+    readonly string wiki;
+    string dataFolder, saveFolder;
+    readonly string dataOption, saveOption;   // the stand-ins of a test
+    readonly Places places;
+    DateTime nextPlaces;
+    bool toldSaves;
     readonly bool restart;
     readonly string modFolder, settings; readonly DateTime started;   // a run written before the game started is an old one
     bool modsOff;
@@ -40,6 +45,7 @@ class IsaacGuide : Guide
     Unlocked unlocked;
     Dictionary<string, object> run;
     string runStamp = "", saveStamp = "";
+    readonly Silence silence;   // why nothing comes from the game
     int person = -1, group, goal;   // the person looked at; follows the game until another one is chosen
     bool follow = true;
 
@@ -49,15 +55,29 @@ class IsaacGuide : Guide
         if (!Directory.Exists(Path.Combine(game, "mods"))) throw new InvalidDataException("no mods folder");
         here = h.Here; this.game = game; texts = new ItemTexts(Workshop.Folder(game)); workshop = new Workshop(game, Path.Combine(h.Here, "Subscribe.exe"));
         achievements = new Achievements(Path.Combine(h.Here, "achievements.txt"), texts);
-        dataFolder = h.Option("data", GameMod.Data(game));
-        saveFolder = h.Option("saves", Unlocked.Folder());
+        places = new Places(game);
+        dataOption = h.Option("data", "");
+        saveOption = h.Option("saves", "");
+        dataFolder = dataOption != "" ? dataOption : places.Data(GameMod.Name);
+        saveFolder = saveOption != "" ? saveOption : Unlocked.Folder(places.Save);
         wiki = h.Option("wiki", "huiji");
-        modFolder = h.Option("mod", Path.Combine(game, @"mods\modkitty-overlay")); settings = h.Option("settings", Host.Folder(Environment.SpecialFolder.MyDocuments, @"My Games\Binding of Isaac Repentance+\options.ini"));
+        modFolder = h.Option("mod", Path.Combine(places.Root, @"mods\modkitty-overlay"));
+        settings = h.Option("settings", Path.Combine(places.Save, "options.ini"));
         started = h.Game == null || h.Option("data", "") != "" ? DateTime.MinValue : h.Game.StartTime.ToUniversalTime();
-        if (h.Option("shot", "") == "" && h.Option("data", "") == "") restart = GameMod.Install(h.Here, game);
-        commands = new Commands(h.Option("commands", GameMod.Commands(game)), h.Number("part", 0)); 
-        icons = new Icons(h.Option("icons", Path.GetFullPath(Path.Combine(h.Here, @"..\..\mod-data\isaac-icons.bin"))), game, texts.Root); icons.Pictures = delegate(string k) { ItemTexts.Extra x; return texts.Extras.TryGetValue(k, out x) ? x.Picture : ""; }; if ((h.Option("shot", "") == "" && h.Option("data", "") == "") || h.Option("make", "") != "") icons.Start();
-        watch = new Watch(h.Game, icons, h.Option("picture", ""), Path.Combine(game, "mods")); opened = h.Option("open", ""); console = h.Number("console", 0) == 1; goal = h.Number("goal", 0); group = h.Number("group", 0);
+        if (h.Option("shot", "") == "" && h.Option("data", "") == "") restart = GameMod.Install(h.Here, places.Root);
+        bool real = h.Option("shot", "") == "" && h.Option("data", "") == "";
+        silence = new Silence(places, game, h.Option("gamelog", real ? Path.Combine(Path.GetDirectoryName(settings), "log.txt") : ""), started);
+        Trace.On = real;
+        if (real) Trace.Start(h.Here, game, places, settings, modFolder, saveFolder, texts.Root);
+        commands = new Commands(h.Option("commands", places.Data(GameMod.Reader)), h.Number("part", 0)); 
+        icons = new Icons(h.Option("icons", Path.GetFullPath(Path.Combine(h.Here, @"..\..\mod-data\isaac-icons.bin"))), game, texts.Root);
+        icons.Pictures = delegate(string k) { ItemTexts.Extra x; return texts.Extras.TryGetValue(k, out x) ? x.Picture : ""; };
+        if ((h.Option("shot", "") == "" && h.Option("data", "") == "") || h.Option("make", "") != "") icons.Start();
+        watch = new Watch(h.Game, icons, h.Option("picture", ""), Path.Combine(game, "mods"));
+        opened = h.Option("open", "");
+        console = h.Number("console", 0) == 1;
+        goal = h.Number("goal", 0);
+        group = h.Number("group", 0);
     }
 
     public override string[] Tabs { get { return new[] { "道具", "路线", "成就", "工具" }; } }
@@ -71,7 +91,9 @@ class IsaacGuide : Guide
         get
         {
             if (restart && !modsOff) return "请重启一次游戏，才能显示身上的道具";
-            if (run == null) return (modsOff ? watch.Ready && Screen ? "mod 已关 · 看屏幕认道具" : "mod 已关 · 没有实时数据" : "没有进行中的游戏") + (unlocked == null ? "" : " · 成就 " + unlocked.Count + "/" + achievements.All.Count);
+            if (run == null)
+                return (modsOff ? watch.Ready && Screen ? "mod 已关 · 看屏幕认道具" : "mod 已关 · 没有实时数据" : silence.Why != "" ? "没收到游戏里的数据" : "没有进行中的游戏")
+                    + (unlocked == null ? "" : " · 成就 " + unlocked.Count + "/" + achievements.All.Count);
             int who = Achievements.FromGame(Int("char"));
             return Join(who < 0 ? "" : Achievements.Person(who), Convert.ToString(run["floor"]), Int("minutes") + " 分钟");
         }
@@ -87,7 +109,9 @@ class IsaacGuide : Guide
         List<string> names = new List<string>(); names.Add("看屏幕认道具：" + (Screen ? "开" : "关")); if (!modsOff) names.Add("实时读取道具：" + (Live ? "开" : "关"));
         Row r = p.Choose(names.ToArray(), -1, delegate(int i) { if (i == 0) Notes.Set(ScreenKey, Screen ? "0" : "1"); else Notes.Set("live", Live ? "0" : "1"); });
         r.On = delegate(int i) { return i == 0 ? Screen : Live; }; r.Stay = true;
-        r.Hint = "屏幕识别如何认出道具\n1. 每两秒截一次游戏窗口那一块画面。\n2. 拿 900 多个道具和饰品，以及魂石、特殊卡牌的图标，在画面上逐个位置比对颜色和形状（图像匹配）。先用几个亮点和暗点快速排除，剩下的再细比，相似度到 92% 才显示。\n3. 认出是哪个之后，从已安装的 External Item Descriptions 里找中文说明。\n\n数据处理\n识别不联网，全部在本机计算。截图只放在内存里，比完就丢，不存盘也不上传。不读取游戏的内存，也不改游戏。\n\n太暗、被挡住或长得很像的，可能认错或认不出。";
+        r.Hint =
+            "屏幕识别如何认出道具\n1. 每两秒截一次游戏窗口那一块画面。\n2. 拿 900 多个道具和饰品，以及魂石、特殊卡牌的图标，在画面上逐个位置比对颜色和形状（图像匹配）。先用几个亮点和暗点快速排除，剩下的再细比，相似度到 92% 才显示。\n3. 认出是哪个之后，从已安装的 External Item Descriptions 里找中文说明。\n\n"
+            + "数据处理\n识别不联网，全部在本机计算。截图只放在内存里，比完就丢，不存盘也不上传。不读取游戏的内存，也不改游戏。\n\n太暗、被挡住或长得很像的，可能认错或认不出。";
     }
 
     int Int(string key) { return Convert.ToInt32(run[key]); }
@@ -99,35 +123,67 @@ class IsaacGuide : Guide
     // The game marks a mod that is turned off with a file in its folder; all of them can be off in its settings.
     bool ModsOff() { return File.Exists(Path.Combine(modFolder, "disable.it")) || (File.Exists(settings) && Host.ReadText(settings).Contains("EnableMods=0")); }
 
+    // Until something is found, the game may still make the folders.
+    void FindPlaces()
+    {
+        if ((run != null && unlocked != null) || DateTime.UtcNow < nextPlaces) return;
+        nextPlaces = DateTime.UtcNow.AddSeconds(5);
+        if (run == null && dataOption == "") dataFolder = places.Data(GameMod.Name);
+        if (unlocked != null || saveOption != "") return;
+        saveFolder = Unlocked.Folder(places.Save);
+        if (toldSaves || Unlocked.Newest(saveFolder, Unlocked.Pattern(saveFolder)) != null) return;
+        toldSaves = true;
+        Trace.Write("no saves of the game found; Steam: " + (Unlocked.Steam() ?? "not found") + "; local: " + places.Save);
+    }
+
+    // Each change of what the window goes by.
+    string toldState = "";
+    void Tell()
+    {
+        string state = "mods " + (modsOff ? "off" : "on") + (restart ? ", the game must be started again" : "") + "; run " + (run == null ? "none" : "yes")
+            + "; data " + (runStamp == "" ? "none since the game started" : "read from " + dataFolder) + "; saves " + (unlocked == null ? "none" : "read from " + saveFolder)
+            + "; screen " + (Screen ? "on" : "off") + ", " + (watch.Ready ? "ready" : "not ready") + "; live " + (Live ? "on" : "off");
+        if (state == toldState) return;
+        toldState = state;
+        Trace.Write(state);
+    }
+
     public override bool Look()
     {
         bool changed = commands.Look(), off = ModsOff(); if (off != modsOff) { modsOff = off; changed = true; }
-        string f = Unlocked.Newest(saveFolder, "rep+persistentgamedata*.dat"), s = Stamp(f);
-        if (s != saveStamp && f != null) { unlocked = Unlocked.Played(saveFolder, "rep+persistentgamedata*.dat"); saveStamp = s; changed = true; }
+        FindPlaces();
+        string pattern = Unlocked.Pattern(saveFolder);
+        string f = Unlocked.Newest(saveFolder, pattern), s = Stamp(f);
+        if (s != saveStamp && f != null) { unlocked = Unlocked.Played(saveFolder, pattern); saveStamp = s; changed = true; }
         f = Unlocked.Newest(dataFolder, "save*.dat"); s = Stamp(f);
         if (s != runStamp && f != null && File.GetLastWriteTimeUtc(f) >= started)
         {
             Dictionary<string, object> r = Host.Json(Host.ReadText(f));
             run = Convert.ToInt32(r["run"]) == 1 && !r.ContainsKey("error") ? r : null;
             runStamp = s; changed = true;
+            silence.Heard(r.ContainsKey("error") ? Convert.ToString(r["error"]) : "");
             if (run != null && run.ContainsKey("quality"))
             {
                 quality = Convert.ToString(run["quality"]); charges.Clear(); foreach (object o in List("charges")) charges[Convert.ToInt32(((object[])o)[0])] = Convert.ToInt32(((object[])o)[1]);
             }
             if (run != null && run.ContainsKey("others"))
             {
-                object[] l = List("others"); StringBuilder b = new StringBuilder(); foreach (object o in l) foreach (KeyValuePair<string, object> v in (Dictionary<string, object>)o) b.Append(v.Value).Append('|');
+                object[] l = List("others");
+                StringBuilder b = new StringBuilder();
+                foreach (object o in l) foreach (KeyValuePair<string, object> v in (Dictionary<string, object>)o) b.Append(v.Value).Append('|');
                 if (b.ToString() != others) { others = b.ToString(); texts.Take(l, Path.GetDirectoryName(modFolder)); icons.Forget(); }
             }
             if (run != null && run.ContainsKey("ran")) commands.Hear(Convert.ToInt64(run["ran"]), Convert.ToString(run["answer"]), run.ContainsKey("trouble") ? Convert.ToString(run["trouble"]) : "");
             if (run != null && follow) person = Achievements.FromGame(Int("char"));
         }
         if (person < 0) person = 0;
+        if (run == null && !modsOff && !restart && silence.Look()) changed = true;
         if (icons.Look() | watch.Look(Screen, modsOff) | workshop.Look()) changed = true;
         if (texts.Root == null && Workshop.Folder(game) != "")   // it has just been subscribed to
         {
             texts = new ItemTexts(Workshop.Folder(game)); achievements = new Achievements(Path.Combine(here, "achievements.txt"), texts); icons.Use(texts.Root); others = runStamp = ""; changed = true;
         }
+        Tell();
         return changed;
     }
 
@@ -171,9 +227,23 @@ class IsaacGuide : Guide
     {
         string note = !explained ? "" : live != "" ? live : texts.Short(key, Who);
         string name = texts.Name(key, other == "" || other == key ? Kind(key) + " " + key.Substring(1) : other), id = place + key; bool open = opened == id;
-        Row r = p.Add(name, (below + "\n" + (open ? Details(key, true, live) : note)).Trim(), Join(right, Rank(key))); r.Icon = icons.Of(picture == "" ? key : picture); r.Indent = true; r.Click = delegate { opened = open ? "" : id; };
+        Row r = p.Add(name, (below + "\n" + (open ? Details(key, true, live) : note)).Trim(), Join(right, Rank(key)));
+        r.Icon = icons.Of(picture == "" ? key : picture);
+        r.Indent = true;
+        r.Click = delegate { opened = open ? "" : id; };
         ItemTexts.Extra x; string page = texts.Extras.TryGetValue(key, out x) ? x.Link : null;
-        if (open) { Row b = p.Choose(page == "" ? new[] { "收起" } : new[] { page == null ? "打开网页" : "打开 mod 页面", "收起" }, -1, delegate(int i) { if (i == 0 && page != "") { if (page == null) Wiki(name); else Open("https://steamcommunity.com/sharedfiles/filedetails/?id=" + page); } else opened = ""; }); b.Stay = true; }
+        if (open)
+        {
+            Row b = p.Choose(page == "" ? new[] { "收起" } : new[] { page == null ? "打开网页" : "打开 mod 页面", "收起" }, -1, delegate(int i)
+            {
+                if (i == 0 && page != "")
+                {
+                    if (page == null) Wiki(name); else Open("https://steamcommunity.com/sharedfiles/filedetails/?id=" + page);
+                }
+                else opened = "";
+            });
+            b.Stay = true;
+        }
         return r;
     }
     static string Kind(string key) { return key[0] == 'c' ? "道具" : key[0] == 't' ? "饰品" : key[0] == 'k' ? "卡牌" : "胶囊"; }
@@ -192,7 +262,8 @@ class IsaacGuide : Guide
     {
         if (key == "" || key[0] != 'c') return ""; int n = int.Parse(key.Substring(1)), charge;
         // What the running game says comes first, because other mods can change it.
-        string rank = n > 0 && n <= quality.Length ? quality.Substring(n - 1, 1) : icons.Quality(n) >= 0 ? "" + icons.Quality(n) : ""; if (quality == "") charge = icons.Charge(n); else charges.TryGetValue(n, out charge);
+        string rank = n > 0 && n <= quality.Length ? quality.Substring(n - 1, 1) : icons.Quality(n) >= 0 ? "" + icons.Quality(n) : "";
+        if (quality == "") charge = icons.Charge(n); else charges.TryGetValue(n, out charge);
         return Join(rank != "" ? "品质 " + rank : "", charge > 0 ? "充能 " + charge : "");
     }
     string Details(string key, bool how, string live)
@@ -228,7 +299,8 @@ class IsaacGuide : Guide
             object text, color; string key = (string)d["k"] + d["id"]; int price = Convert.ToInt32(d["price"]);
             string cost = price > 0 ? price + " 硬币" : price == -5 ? "要踩尖刺" : price == -6 ? "要用「" + texts.Name("t173", "你的灵魂") + "」换" : price < 0 && price > -10 ? "要用心换" : "";
             if ((bool)d["hidden"]) { if ((string)d["k"] == "c") p.Add("看不清的道具", "", cost).Indent = true; continue; }
-            Item(p, "room", key, Convert.ToString(d["n"]), true, cost, d.TryGetValue("d", out text) && text != null ? texts.Live((string)text) : "", d.TryGetValue("c", out color) && color != null ? "q" + color : "");
+            Item(p, "room", key, Convert.ToString(d["n"]), true, cost, d.TryGetValue("d", out text) && text != null ? texts.Live((string)text) : "",
+                d.TryGetValue("c", out color) && color != null ? "q" + color : "");
         }
     }
 
@@ -248,6 +320,11 @@ class IsaacGuide : Guide
         if (modsOff)
         {
             p.Add("mod 已关，读不到身上和房间里的道具", "可打开「看屏幕认道具」，或在「工具」页输入名字\n「路线」不会自动打勾，「成就」照常\n在 MODS 菜单打开 ModKitty Overlay 即可恢复，联机时不能开", "");
+            return;
+        }
+        if (run == null && !restart && silence.Why != "")
+        {
+            p.Add(silence.Why, silence.Help + (Screen ? "" : "\n点上面的「看屏幕认道具」，可以先看眼前的道具"));
             return;
         }
         if (run == null)
@@ -316,7 +393,8 @@ class IsaacGuide : Guide
         bool pastMom = stage > 6, light = (stage == 10 || stage == 11) && type == 1, dark = (stage == 10 || stage == 11) && type == 0;
         if (id == "greed" || id == "greedier")
         {
-            Add(l, "开局时选" + (id == "greed" ? "贪婪模式" : "更贪婪模式"), id == "greed" ? "更贪婪模式也算数" : "", greedMode && (id == "greed" || Int("difficulty") == 3), on && !(greedMode && (id == "greed" || Int("difficulty") == 3)));
+            Add(l, "开局时选" + (id == "greed" ? "贪婪模式" : "更贪婪模式"), id == "greed" ? "更贪婪模式也算数" : "",
+                greedMode && (id == "greed" || Int("difficulty") == 3), on && !(greedMode && (id == "greed" || Int("difficulty") == 3)));
             Add(l, "打败究极贪婪", id == "greedier" ? "第二形态也要打败" : "", false, false);
             return l;
         }

@@ -36,7 +36,15 @@ class Style
 
     public Color Paper { get { return colours[0]; } }
     public Color Ink { get { return colours[1]; } }
-    public Color Faint { get { return Apart ? Color.FromArgb((colours[1].R + colours[2].R) / 2, (colours[1].G + colours[2].G) / 2, (colours[1].B + colours[2].B) / 2) : colours[2]; } }   // easier to read on the game
+    // easier to read on the game
+    public Color Faint
+    {
+        get
+        {
+            return Apart ? Color.FromArgb((colours[1].R + colours[2].R) / 2, (colours[1].G + colours[2].G) / 2, (colours[1].B + colours[2].B) / 2)
+                : colours[2];
+        }
+    }
     public Color Line { get { return colours[3]; } }
     public Color Head { get { return colours[4]; } }
     public Color HeadText { get { return colours[5]; } }

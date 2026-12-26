@@ -48,7 +48,10 @@ static class Subscribe
             if ((s & 1) == 0) Need<Add>("SteamAPI_ISteamUGC_SubscribeItem")(u, item);
             for (Stopwatch t = Stopwatch.StartNew(); t.Elapsed.TotalSeconds < 60; Thread.Sleep(200))
             {
-                step(); s = state(u, item); if ((s & 5) == 5 && (s & 8) == 0) return "installed"; if ((s & 1) == 0 && t.Elapsed.TotalSeconds > 20) throw new InvalidOperationException("Steam did not subscribe");
+                step();
+                s = state(u, item);
+                if ((s & 5) == 5 && (s & 8) == 0) return "installed";
+                if ((s & 1) == 0 && t.Elapsed.TotalSeconds > 20) throw new InvalidOperationException("Steam did not subscribe");
             }
             return "subscribed";
         }
