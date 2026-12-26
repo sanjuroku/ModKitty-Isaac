@@ -45,7 +45,10 @@ namespace ModKitty
             return label;
         }
 
-        public static CheckBox CheckBox(Control parent, string text, bool value) { return Add(parent, new CheckBox { Text = text, Checked = value, AutoSize = true, UseMnemonic = false, Margin = new Padding(6, 6, 3, 3) }); }
+        public static CheckBox CheckBox(Control parent, string text, bool value)
+        {
+            return Add(parent, new CheckBox { Text = text, Checked = value, AutoSize = true, UseMnemonic = false, Margin = new Padding(6, 6, 3, 3) });
+        }
 
         public static Button Button(Control parent, string text, Action click = null)
         {

@@ -189,7 +189,8 @@ namespace ModKitty
             Run run = Runs[mod.Id] = new Run { GameId = gameId };
             try
             {
-                run.Process = Process.Start(new ProcessStartInfo { FileName = Path.Combine(mod.Folder, mod.Program), Arguments = ArgumentsOf(mod), WorkingDirectory = mod.Folder, UseShellExecute = false });
+                run.Process = Process.Start(new ProcessStartInfo { FileName = Path.Combine(mod.Folder, mod.Program), Arguments = ArgumentsOf(mod),
+                    WorkingDirectory = mod.Folder, UseShellExecute = false });
                 Log.Write(mod.Id + ": started with " + mod.Process + " (" + gameId + ")");
             }
             catch (Exception error)

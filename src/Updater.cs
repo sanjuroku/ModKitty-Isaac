@@ -28,7 +28,8 @@ namespace ModKitty
         sealed class Answer { public string Repository, Problem; public Dictionary<string, object> Release; }
 
         // Can be changed by the tests.
-        public static string ReleaseApi = "https://api.github.com/repos/{0}/releases/latest", ReleasePage = "https://github.com/{0}/releases/latest", ReleaseFiles = "https://github.com/{0}/releases/download/";
+        public static string ReleaseApi = "https://api.github.com/repos/{0}/releases/latest", ReleasePage = "https://github.com/{0}/releases/latest",
+            ReleaseFiles = "https://github.com/{0}/releases/download/";
         public static int RetrySeconds = 60;   // the network may not be ready right after Windows starts
         const int Attempts = 3;
 
@@ -151,7 +152,8 @@ namespace ModKitty
                     Log.Write(name + " " + version + " cannot be used");
                     continue;
                 }
-                best = new UpdateItem { Repository = answer.Repository, Old = old, Version = version, Url = url, Hash = digest.Substring(7), Notes = Regex.Replace(Json.Text(answer.Release, "body").Trim(), "\r?\n", "\r\n") };
+                best = new UpdateItem { Repository = answer.Repository, Old = old, Version = version, Url = url, Hash = digest.Substring(7),
+                    Notes = Regex.Replace(Json.Text(answer.Release, "body").Trim(), "\r?\n", "\r\n") };
             }
             return best;
         }
@@ -298,10 +300,16 @@ namespace ModKitty
             Ui.Note(stack, Strings.T(tool != null ? "UpdateNote" : "UpdateModNote"), 420);
             string notes = string.Join("\r\n\r\n", items.GroupBy(item => item.Repository).Where(group => group.First().Notes != "")
                 .Select(group => (items.Count > 1 ? string.Join("、", group.Select(item => item.Title)) + "\r\n" : "") + group.First().Notes));
-            if (notes != "") Notes = Ui.Add(stack, new TextBox { Text = notes, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Size = new Size(420, 130), Margin = new Padding(6, 8, 3, 6), TabStop = false });
+            if (notes != "")
+                Notes = Ui.Add(stack, new TextBox { Text = notes, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                    BackColor = Color.White, Size = new Size(420, 130), Margin = new Padding(6, 8, 3, 6), TabStop = false });
             FlowLayoutPanel buttons = Ui.Row(stack);
             buttons.Anchor = AnchorStyles.Right;
-            Ui.Button(buttons, Strings.T("UpdatePage"), () => { foreach (string repository in items.Select(item => item.Repository).Distinct()) Process.Start(string.Format(Updater.ReleasePage, repository)); });
+            Ui.Button(buttons, Strings.T("UpdatePage"), () =>
+            {
+                foreach (string repository in items.Select(item => item.Repository).Distinct())
+                    Process.Start(string.Format(Updater.ReleasePage, repository));
+            });
             Install = Ui.Button(buttons, Strings.T("UpdateNow"), Updater.StartDownload);
             Button later = Ui.Button(buttons, Strings.T("UpdateLater"), Close);
             CancelButton = later;

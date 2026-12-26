@@ -118,6 +118,9 @@ namespace ModKitty
 
         static void Tick()
         {
+            // After an update, once the program before it has ended. Before the mods start, because files may have to be put back.
+            if (!Package.HasLeftovers) cleanings = 0;
+            else if (cleanings < 5) { cleanings++; Package.RemoveOldVersion(); }
             Log.Try("Checking the games", () =>
             {
                 Mods.UpdateRuns();
@@ -126,8 +129,6 @@ namespace ModKitty
             });
             Log.Try("Updating", Updater.Tick);
             Log.Try("Backing up mod-data", Backup.Tick);
-            // After an update, once the program before it has ended
-            if (Directory.Exists(Package.OldVersion) && cleanings < 5) { cleanings++; Package.RemoveOldVersion(); }
         }
 
         static void UpdateTray()

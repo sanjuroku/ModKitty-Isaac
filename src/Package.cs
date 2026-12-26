@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.FileIO;
 
@@ -17,6 +19,8 @@ namespace ModKitty
     public static class Package
     {
         public static string OldVersion { get { return Path.Combine(App.RootDir, "old-version"); } }
+        static string NewVersion { get { return Path.Combine(App.RootDir, "new-version"); } }
+        static string Journal { get { return Path.Combine(OldVersion, "journal.txt"); } }
         public static string NewTempFolder() { return Path.Combine(Path.GetTempPath(), App.Name + "-" + Guid.NewGuid()); }
 
         // The highest mod.json, at most three folders down. Deeper ones belong to the mod itself.
@@ -49,37 +53,106 @@ namespace ModKitty
             return Directory.GetFileSystemEntries(mod.Folder).Select(item => new Part { From = item, To = @"mods\" + mod.Id + "\\" + Path.GetFileName(item) });
         }
 
-        // If anything fails, the old files are put back. The running program can be moved, but only deleted after it has ended (see Program.cs).
+        // Replaces the parts, or nothing. Everything is copied beside the old files first, so that only renaming is left. The journal in
+        // "old-version" tells what has been moved; while it exists, that folder is needed to put the old files back, also after a restart.
+        // The running program can be moved, but only deleted after it has ended (see Program.cs).
         public static void Install(IEnumerable<Part> parts)
         {
+            if (File.Exists(Journal)) PutBack();
             Files.Remove(OldVersion);
-            var done = new List<string>();
-            Func<string, string> targetOf = to => Path.Combine(App.RootDir, to), oldOf = to => Path.Combine(OldVersion, to);
+            Files.Remove(NewVersion);
+            List<Part> list = parts.ToList();
             try
             {
-                foreach (Part part in parts)
+                for (int i = 0; i < list.Count; i++)
                 {
-                    string target = targetOf(part.To), old = oldOf(part.To);
+                    Directory.CreateDirectory(NewVersion);
+                    Files.Copy(list[i].From, Path.Combine(NewVersion, i.ToString()));
+                }
+                for (int i = 0; i < list.Count; i++)
+                {
+                    string target = Path.Combine(App.RootDir, list[i].To), old = Path.Combine(OldVersion, list[i].To);
                     Directory.CreateDirectory(Path.GetDirectoryName(old));
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    if (Files.Exists(target)) Directory.Move(target, old);   // also moves a file; all or nothing
-                    done.Add(part.To);
-                    Files.Copy(part.From, target);
+                    bool replaces = Files.Exists(target);
+                    WriteJournal((replaces ? "replaced" : "added") + "\t" + list[i].To);
+                    if (replaces) Directory.Move(target, old);   // also moves a file; all or nothing
+                    Directory.Move(Path.Combine(NewVersion, i.ToString()), target);
                 }
+                if (File.Exists(Journal)) File.Delete(Journal);   // from here on the new version counts
             }
-            catch
+            catch (Exception error)
             {
-                foreach (string to in done)
-                {
-                    Files.Remove(targetOf(to));
-                    if (Files.Exists(oldOf(to))) Directory.Move(oldOf(to), targetOf(to));
-                }
-                Files.Remove(OldVersion);
+                Log.Write("Replacing files failed, the old ones are put back: " + error.Message);
+                if (File.Exists(Journal)) Log.Try("Putting back the old files", PutBack);
+                else Log.Try("Removing the old version", () => Files.Remove(OldVersion));
                 throw;
             }
+            finally { Log.Try("Removing the new files", () => Files.Remove(NewVersion)); }
         }
 
-        public static void RemoveOldVersion() { Log.Try("Removing the old version", () => Files.Remove(OldVersion)); }
+        static void WriteJournal(string line)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(line + "\r\n");
+            using (var stream = new FileStream(Journal, FileMode.Append, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough)) stream.Write(bytes, 0, bytes.Length);
+        }
+
+        // One part that cannot be put back does not stop the others. The old version and the journal stay until all are back.
+        static void PutBack()
+        {
+            Exception problem = null;
+            foreach (string line in File.ReadAllLines(Journal))
+            {
+                string[] entry = line.Split('\t');
+                if (entry.Length != 2) continue;   // cut off: nothing was moved for it yet
+                string target = Path.Combine(App.RootDir, entry[1]), old = Path.Combine(OldVersion, entry[1]);
+                if (entry[0] == "replaced" && !Files.Exists(old)) continue;   // not moved yet, or already back
+                for (int i = 1; ; i++)
+                {
+                    try
+                    {
+                        if (Files.Exists(target))   // moved, because a running program cannot be deleted
+                        {
+                            Directory.CreateDirectory(NewVersion);
+                            Directory.Move(target, Path.Combine(NewVersion, Guid.NewGuid().ToString()));
+                        }
+                        if (entry[0] == "replaced") Directory.Move(old, target);
+                        break;
+                    }
+                    catch (Exception error)
+                    {
+                        if (i < 5) { Thread.Sleep(100); continue; }   // such as a virus scanner that reads the new file
+                        Log.Write(entry[1] + " could not be put back yet: " + error.Message);
+                        problem = error;
+                        break;
+                    }
+                }
+            }
+            if (problem != null) throw new IOException("The old files are kept in " + OldVersion, problem);
+            File.Delete(Journal);
+            Files.Remove(OldVersion);
+        }
+
+        public static bool HasLeftovers { get { return Directory.Exists(OldVersion) || Directory.Exists(NewVersion); } }
+
+        // After an update that worked the old version goes. After one that did not, or was cut off, its files are put back first.
+        public static void RemoveOldVersion()
+        {
+            Log.Try("Removing the old version", () =>
+            {
+                if (File.Exists(Journal))
+                {
+                    foreach (string id in File.ReadAllLines(Journal).Select(line => line.Split('\t').Last().Split('\\')).Where(path => path.Length > 1
+                        && path[0] == "mods").Select(path => path[1]).Distinct().ToList())
+                        Mods.Stop(id);
+                    PutBack();
+                    Log.Write("An update that was not finished has been undone");
+                    Mods.Load();
+                }
+                Files.Remove(NewVersion);
+                Files.Remove(OldVersion);
+            });
+        }
 
         // Replaced in the tests
         public static Func<Mod, Mod, bool> Confirm = (mod, old) => MessageBox.Show(Ui.Owner,

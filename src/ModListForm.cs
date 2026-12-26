@@ -101,7 +101,8 @@ namespace ModKitty
             var grid = Ui.Add(parent, new DataGridView
             {
                 Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false, RowHeadersVisible = false,
-                SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize, BackgroundColor = SystemColors.Window, BorderStyle = BorderStyle.FixedSingle,
                 CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, ReadOnly = true, GridColor = Ui.LineColor
             });
@@ -179,7 +180,6 @@ namespace ModKitty
             open = new HashSet<string>(Mods.Games.Keys);
             loading = true;
             Grid.Rows.Clear();
-            string game = null;
             bool other = false;
             foreach (Mod mod in Sorted())
             {
@@ -191,8 +191,7 @@ namespace ModKitty
                     head.Cells[0].Style.Padding = new Padding(2000, 0, 0, 0);   // moves the box out of sight; another type of cell here makes the grid hang
                     head.DefaultCellStyle.ForeColor = Color.DimGray;
                 }
-                DataGridViewRow row = Grid.Rows[Grid.Rows.Add(mod.Valid && Mods.IsEnabled(mod), mod.Game != game ? mod.Game : "", mod.Name, StatusText(mod))];   // the game only once
-                game = mod.Game;
+                DataGridViewRow row = Grid.Rows[Grid.Rows.Add(mod.Valid && Mods.IsEnabled(mod), mod.Game, mod.Name, StatusText(mod))];
                 row.Tag = mod.Id;
                 SetFont(row, mod);
             }

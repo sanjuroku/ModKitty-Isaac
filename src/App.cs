@@ -26,7 +26,7 @@ namespace ModKitty
     public static class App
     {
         public const string Name = "ModKitty";
-        public const string Version = "2.0.0";
+        public const string Version = "2.0.2";
 
         // Can be changed by the tests.
         public static string Current = Version;
