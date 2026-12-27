@@ -44,6 +44,7 @@ class Commands
     readonly string folder;   // the saved data of the small mod that reads the commands
     readonly List<string> sent = new List<string>();   // the latest ones
     long number; string waiting = ""; DateTime since;
+    string failed = "";   // the latest one, when it could not be written to all files
     int part, asked = -1;
     // From the game: the number of the last command that ran, and its answer.
     long ran; string answer = "", trouble = "";
@@ -61,8 +62,15 @@ class Commands
     public void Send(string command)
     {
         command = command.Replace("\r", "").Replace("\n", "").Trim(); if (command == "") return;
-        number = Math.Max(number + 1, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds);
-        sent.Add("[" + number + ", \"" + command.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"]"); if (sent.Count > 10) sent.RemoveAt(0);
+        // The game may have read a failed one from the first file. The same command again keeps its number, so that it runs only once.
+        if (command != failed)
+        {
+            if (failed != "") sent.RemoveAt(sent.Count - 1);
+            number = Math.Max(number + 1, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds);
+            sent.Add("[" + number + ", \"" + command.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"]");
+            if (sent.Count > 10) sent.RemoveAt(0);
+        }
+        failed = "";
         waiting = command; since = DateTime.UtcNow;
         // One file for each of the three saves of the game. The game may be reading at this moment.
         for (int i = 0; ; i++)
@@ -74,7 +82,18 @@ class Commands
                         new UTF8Encoding(false));
                 break;
             }
-            catch (IOException) { if (i == 5) { waiting = ""; answer = "指令没有写进去，请再点一次"; ran = 0; return; } System.Threading.Thread.Sleep(20); }
+            catch (IOException)
+            {
+                if (i == 5)
+                {
+                    failed = command;
+                    waiting = "";
+                    answer = "指令没有写进去，请再点一次";
+                    ran = 0;
+                    return;
+                }
+                System.Threading.Thread.Sleep(20);
+            }
     }
 
     // True: the page should be drawn again because the game did not answer.
